@@ -1,0 +1,27 @@
+# 실행 결과와 기록 파일 (코드로 다시 만들 수 있다)
+runs/
+*.nurw
+*.pkl
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Unity가 스스로 만드는 것
+NuriViewer/Library/
+NuriViewer/Temp/
+NuriViewer/Obj/
+NuriViewer/Logs/
+NuriViewer/UserSettings/
+NuriViewer/Build/
+NuriViewer/Builds/
+NuriViewer/*.csproj
+NuriViewer/*.sln
+NuriViewer/.vs/
+NuriViewer/.vscode/
+
+# 그 밖
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

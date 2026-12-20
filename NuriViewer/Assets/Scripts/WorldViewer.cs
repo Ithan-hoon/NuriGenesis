@@ -1,0 +1,624 @@
+// 누리 세계 뷰어 (Unity). 땅, 식물, 주민을 본다.
+// 코어(Python)의 make_world.py / make_life.py 가 떨군 기록 파일(.nurw, 형식 v2·v3)을 읽는다.
+// 형식은 nuri/planet_replay.py 참고. 시뮬레이션은 여기서 돌지 않는다.
+// 코어가 도는 중에도 파일을 뒤따라 읽는다.
+//
+// 조작: 스페이스 = 재생·정지 / ← → = 한 프레임씩 / 휠 = 확대·축소 / 드래그 = 이동
+//       주민 클릭 = 따라가기 (빈 곳 클릭 = 놓기) / 1 = 모습, 2 = 기온, 3 = 식물 종류, 4 = 지형
+//       Tab = 옛 주민 뷰어(NuriViewer)와 바꾸기
+//
+// 사용법: 이 파일을 Unity 프로젝트의 Assets 폴더에 넣고 Play를 누르면 된다 (실행 시 스스로 생성).
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using UnityEngine;
+
+public class WorldViewer : MonoBehaviour
+{
+    static WorldViewer instance;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        if (instance != null) return;
+        var go = new GameObject("WorldViewer");
+        instance = go.AddComponent<WorldViewer>();
+        DontDestroyOnLoad(go);
+    }
+
+    const string PrefKey = "nuri_world_path";
+    const int FileHead = 4 + 5 * 4;
+    int creatureSize = 16;
+
+    // 한 프레임의 주민들
+    class Crowd
+    {
+        public int n;
+        public int[] id = new int[0];
+        public float[] x = new float[0], y = new float[0], body = new float[0];
+        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0];
+        public int[] gen = new int[0];
+        public readonly Dictionary<int, int> index = new Dictionary<int, int>();
+
+        public void Resize(int count)
+        {
+            n = count;
+            if (id.Length >= count) return;
+            int cap = Mathf.Max(count, id.Length * 2);
+            id = new int[cap]; x = new float[cap]; y = new float[cap]; body = new float[cap];
+            action = new byte[cap]; energy = new byte[cap]; gen = new int[cap];
+            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap];
+        }
+    }
+
+    string path;
+    string runsRoot;
+    readonly List<string> runs = new List<string>();   // runs 폴더에서 찾은 기록들
+    Vector2 runsScroll;
+    string error = "";
+    FileStream fs;
+    int version, width, height, every, year, frameHead;
+    int planeSize;
+    long scanPos;
+    readonly List<long> offsets = new List<long>();      // 프레임의 시작
+    readonly List<long> crowdAt = new List<long>();      // 그 프레임에서 주민 정보가 시작하는 곳 (없으면 -1)
+    readonly List<int> imageOf = new List<int>();        // 그 프레임에서 쓸 그림이 든 프레임
+    int frameCount;
+
+    Texture2D viewTex, heatTex, kindTex, terrainTex, white, disc;
+    byte[] buf, packed = new byte[0], raw = new byte[0];
+    Font font;
+
+    bool active = true;
+    bool playing = true;
+    int mode = 0;            // 0 모습, 1 기온, 2 식물 종류, 3 지형
+    float pos = 0f;
+    int shown = -1, shownImage = -1;
+    float scanTimer = 0f;
+    float speedExp = 5f;     // 초당 2^speedExp 프레임
+    int step;
+    float season;
+    bool showCreatures = true;
+
+    Crowd now = new Crowd(), next = new Crowd();
+    bool hasNext;
+    int selectedId = -1;
+    Vector2 pressAt;
+
+    float zoom = 1f;         // 1 = 세계 전체
+    Vector2 center = new Vector2(0.5f, 0.5f);   // 화면 가운데가 보는 곳 (0~1, y는 아래가 0)
+
+    static readonly string[] ActionNames =
+    {
+        "걷기 (북)", "걷기 (북동)", "걷기 (동)", "걷기 (남동)", "걷기 (남)", "걷기 (남서)", "걷기 (서)", "걷기 (북서)",
+        "입에 넣기", "쉬기", "번식"
+    };
+
+    void Start()
+    {
+        runsRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "../../runs"));
+        FindRuns();
+        string def = Path.Combine(runsRoot, "life", "seed1", "world.nurw");
+        path = PlayerPrefs.GetString(PrefKey, def);
+        font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 14);
+        white = Texture2D.whiteTexture;
+        disc = MakeDisc();
+        Open();
+        if (fs == null) active = false;   // 기록이 없으면 옛 뷰어를 가리지 않는다
+    }
+
+    // runs 폴더 아래의 기록 파일을 찾는다 (새로 쓴 것이 위로)
+    void FindRuns()
+    {
+        runs.Clear();
+        try
+        {
+            if (!Directory.Exists(runsRoot)) return;
+            var found = new List<string>(Directory.GetFiles(runsRoot, "*.nurw", SearchOption.AllDirectories));
+            found.Sort((a, b) => File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)));
+            runs.AddRange(found);
+        }
+        catch (Exception) { }
+    }
+
+    string RunName(string full)
+    {
+        string dir = Path.GetDirectoryName(full);
+        if (dir.StartsWith(runsRoot)) dir = dir.Substring(runsRoot.Length).TrimStart('\\', '/');
+        return dir.Replace('\\', '/');
+    }
+
+    static Texture2D MakeDisc()
+    {
+        const int s = 32;
+        var t = new Texture2D(s, s, TextureFormat.RGBA32, false);
+        var px = new Color32[s * s];
+        float c = (s - 1) / 2f;
+        for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
+            {
+                float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c)) / c;
+                byte a = (byte)(255f * Mathf.Clamp01((1f - d) * 6f));
+                px[y * s + x] = new Color32(255, 255, 255, a);
+            }
+        t.SetPixels32(px);
+        t.Apply(false);
+        return t;
+    }
+
+    void OnDestroy() { Close(); }
+
+    void Close()
+    {
+        if (fs != null) { fs.Dispose(); fs = null; }
+    }
+
+    Texture2D MakeTex()
+    {
+        var t = new Texture2D(width, height, TextureFormat.RGB24, false);
+        t.filterMode = FilterMode.Point;
+        t.wrapMode = TextureWrapMode.Repeat;
+        return t;
+    }
+
+    void Open()
+    {
+        Close();
+        error = "";
+        try
+        {
+            fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var head = new byte[FileHead];
+            ReadFully(head, FileHead);
+            if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
+            version = BitConverter.ToInt32(head, 4);
+            if (version < 2 || version > 4) throw new Exception("모르는 형식 버전: " + version);
+            creatureSize = version >= 4 ? 20 : 16;
+            frameHead = version == 2 ? 12 : 16;
+            width = BitConverter.ToInt32(head, 8);
+            height = BitConverter.ToInt32(head, 12);
+            every = BitConverter.ToInt32(head, 16);
+            year = BitConverter.ToInt32(head, 20);
+            planeSize = width * height * 3;
+            buf = new byte[planeSize];
+            offsets.Clear(); crowdAt.Clear(); imageOf.Clear();
+            frameCount = 0;
+
+            viewTex = MakeTex(); heatTex = MakeTex(); kindTex = MakeTex(); terrainTex = MakeTex();
+            ReadPlane(terrainTex);
+            scanPos = fs.Position;
+            Scan();
+            shown = -1; shownImage = -1;
+            pos = 0f;
+            selectedId = -1;
+            now.n = 0; next.n = 0; hasNext = false;
+            PlayerPrefs.SetString(PrefKey, path);
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+            Close();
+        }
+    }
+
+    // 아직 세지 않은 프레임을 센다. 코어가 쓰는 중이어도 다 쓰인 프레임까지만 센다.
+    void Scan()
+    {
+        var h = new byte[16];
+        var four = new byte[4];
+        long len = fs.Length;
+        while (scanPos + frameHead <= len)
+        {
+            fs.Seek(scanPos, SeekOrigin.Begin);
+            if (fs.Read(h, 0, frameHead) != frameHead) break;
+            int body = BitConverter.ToInt32(h, 8);
+            if (body <= 0 || scanPos + frameHead + body > len) break;
+            bool images = version == 2 || (BitConverter.ToInt32(h, 12) & 1) != 0;
+            long at = scanPos + frameHead;
+            if (images)
+            {
+                // 그림 3장을 건너뛴 곳이 주민 정보의 시작
+                for (int k = 0; k < 3; k++)
+                {
+                    fs.Seek(at, SeekOrigin.Begin);
+                    if (fs.Read(four, 0, 4) != 4) return;
+                    at += 4 + BitConverter.ToInt32(four, 0);
+                }
+            }
+            offsets.Add(scanPos);
+            crowdAt.Add(version == 2 ? -1 : at);
+            imageOf.Add(images ? offsets.Count - 1 : (imageOf.Count > 0 ? imageOf[imageOf.Count - 1] : -1));
+            scanPos += frameHead + body;
+        }
+        frameCount = offsets.Count;
+    }
+
+    void ReadFully(byte[] dst, int n)
+    {
+        int got = 0;
+        while (got < n)
+        {
+            int r = fs.Read(dst, got, n - got);
+            if (r <= 0) throw new Exception("파일이 중간에 끊겼다");
+            got += r;
+        }
+    }
+
+    // 그림 1장: 압축한 길이 + 압축한 바이트
+    void ReadPlane(Texture2D tex)
+    {
+        var lenBytes = new byte[4];
+        ReadFully(lenBytes, 4);
+        int n = BitConverter.ToInt32(lenBytes, 0);
+        if (n <= 0 || n > planeSize * 2) throw new Exception("그림 길이가 이상하다");
+        if (packed.Length < n) packed = new byte[n];
+        ReadFully(packed, n);
+        using (var ms = new MemoryStream(packed, 0, n))
+        using (var z = new DeflateStream(ms, CompressionMode.Decompress))
+        {
+            int got = 0;
+            while (got < planeSize)
+            {
+                int r = z.Read(buf, got, planeSize - got);
+                if (r <= 0) throw new Exception("그림을 풀다가 끊겼다");
+                got += r;
+            }
+        }
+        tex.LoadRawTextureData(buf);
+        tex.Apply(false);
+    }
+
+    void ReadCrowd(int idx, Crowd c)
+    {
+        c.n = 0;
+        c.index.Clear();
+        if (idx < 0 || idx >= frameCount || crowdAt[idx] < 0) return;
+        fs.Seek(crowdAt[idx], SeekOrigin.Begin);
+        var four = new byte[4];
+        ReadFully(four, 4);
+        int n = BitConverter.ToInt32(four, 0);
+        if (n < 0 || n > 2000000) throw new Exception("주민 수가 이상하다");
+        c.Resize(n);
+        int bytes = n * creatureSize;
+        if (raw.Length < bytes) raw = new byte[Mathf.Max(bytes, raw.Length * 2)];
+        if (bytes > 0) ReadFully(raw, bytes);
+        for (int i = 0; i < n; i++)
+        {
+            int o = i * creatureSize;
+            c.id[i] = BitConverter.ToInt32(raw, o);
+            c.x[i] = BitConverter.ToUInt16(raw, o + 4);
+            c.y[i] = BitConverter.ToUInt16(raw, o + 6);
+            c.body[i] = BitConverter.ToSingle(raw, o + 8);
+            c.action[i] = raw[o + 12];
+            c.energy[i] = raw[o + 13];
+            c.gen[i] = BitConverter.ToUInt16(raw, o + 14);
+            if (creatureSize >= 20) { c.wet[i] = raw[o + 16]; c.swim[i] = raw[o + 17]; c.water[i] = raw[o + 18]; c.speed[i] = raw[o + 19]; }
+            else { c.wet[i] = 255; c.swim[i] = 0; c.water[i] = 0; c.speed[i] = 0; }
+            c.index[c.id[i]] = i;
+        }
+    }
+
+    void Show(int idx)
+    {
+        if (idx == shown || idx < 0 || idx >= frameCount) return;
+        try
+        {
+            var h = new byte[16];
+            fs.Seek(offsets[idx], SeekOrigin.Begin);
+            ReadFully(h, frameHead);
+            step = BitConverter.ToInt32(h, 0);
+            season = BitConverter.ToSingle(h, 4);
+
+            int img = imageOf[idx];
+            if (img >= 0 && img != shownImage)
+            {
+                fs.Seek(offsets[img] + frameHead, SeekOrigin.Begin);
+                ReadPlane(viewTex);
+                ReadPlane(heatTex);
+                ReadPlane(kindTex);
+                shownImage = img;
+            }
+            ReadCrowd(idx, now);
+            hasNext = idx + 1 < frameCount;
+            if (hasNext) ReadCrowd(idx + 1, next); else next.n = 0;
+            shown = idx;
+        }
+        catch (Exception e) { error = e.Message; }
+    }
+
+    void Update()
+    {
+        if (fs == null || !active) return;
+        scanTimer += Time.unscaledDeltaTime;
+        if (scanTimer > 0.5f) { scanTimer = 0f; Scan(); }
+        if (frameCount == 0) return;
+        if (playing)
+        {
+            pos += Time.unscaledDeltaTime * Mathf.Pow(2f, speedExp);
+            if (pos >= frameCount) pos = 0f;   // 끝나면 처음부터
+        }
+        pos = Mathf.Clamp(pos, 0f, frameCount - 1);
+        Show((int)pos);
+    }
+
+    static string SeasonName(float s, float prev)
+    {
+        // s: 북반구 기준 -1(한겨울)~+1(한여름). 오르는 중이면 봄, 내리는 중이면 가을.
+        if (s > 0.7f) return "여름";
+        if (s < -0.7f) return "겨울";
+        return s >= prev ? "봄" : "가을";
+    }
+
+    // 주민 i의 지금 자리 (칸 단위, 다음 프레임 쪽으로 부드럽게 옮겨 간 값)
+    Vector2 Where(int i, float frac)
+    {
+        float x = now.x[i], y = now.y[i];
+        int j;
+        if (hasNext && frac > 0f && next.index.TryGetValue(now.id[i], out j))
+        {
+            float dx = next.x[j] - x, dy = next.y[j] - y;
+            if (dx > width / 2f) dx -= width; else if (dx < -width / 2f) dx += width;
+            if (dy > height / 2f) dy -= height; else if (dy < -height / 2f) dy += height;
+            if (Mathf.Abs(dx) <= 3f && Mathf.Abs(dy) <= 3f) { x += dx * frac; y += dy * frac; }
+        }
+        return new Vector2(x, y);
+    }
+
+    // 칸 → 메인 화면 안의 자리 (픽셀)
+    Vector2 ToScreen(Vector2 cell, float side)
+    {
+        float span = 1f / zoom;
+        float u = (cell.x + 0.5f) / width;
+        float v = 1f - (cell.y + 0.5f) / height;
+        float du = Mathf.Repeat(u - center.x + 0.5f, 1f) - 0.5f;
+        float dv = Mathf.Repeat(v - center.y + 0.5f, 1f) - 0.5f;
+        return new Vector2((du / span + 0.5f) * side, (0.5f - dv / span) * side);
+    }
+
+    static Color EnergyColor(byte e)
+    {
+        float k = e / 255f;   // 굶주림(어두운 붉은색) → 배부름(밝은 분홍)
+        return Color.Lerp(new Color(0.55f, 0.05f, 0.15f), new Color(1f, 0.55f, 0.95f), k);
+    }
+
+    void DrawCreatures(float side, float frac)
+    {
+        float cellPx = side * zoom / width;
+        for (int i = 0; i < now.n; i++)
+        {
+            Vector2 p = ToScreen(Where(i, frac), side);
+            if (p.x < -20f || p.y < -20f || p.x > side + 20f || p.y > side + 20f) continue;
+            float size = Mathf.Max(3f, cellPx * (0.35f + 0.65f * Mathf.Sqrt(Mathf.Clamp(now.body[i], 0f, 4f))));
+            var r = new Rect(p.x - size / 2f, p.y - size / 2f, size, size);
+            bool sel = now.id[i] == selectedId;
+            if (sel)
+            {
+                GUI.color = Color.yellow;
+                GUI.DrawTexture(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), disc);
+            }
+            if (size >= 6f)
+            {
+                // 테두리: 헤엄치는 중이면 하늘색, 물을 걸어서 건너는 중이면 옅은 파랑, 땅이면 검정
+                GUI.color = now.water[i] == 2 ? new Color(0.3f, 0.9f, 1f, 0.95f) : now.water[i] == 1 ? new Color(0.55f, 0.75f, 1f, 0.8f) : new Color(0f, 0f, 0f, 0.55f);
+                float edge = now.water[i] > 0 ? 2f : 1f;
+                GUI.DrawTexture(new Rect(r.x - edge, r.y - edge, r.width + 2f * edge, r.height + 2f * edge), disc);
+                GUI.color = EnergyColor(now.energy[i]);
+                GUI.DrawTexture(r, disc);
+            }
+            else
+            {
+                GUI.color = EnergyColor(now.energy[i]);
+                GUI.DrawTexture(r, white);
+            }
+        }
+        GUI.color = Color.white;
+    }
+
+    void SelectAt(Vector2 local, float side, float frac)
+    {
+        float cellPx = side * zoom / width;
+        float best = Mathf.Max(10f, cellPx);
+        int pick = -1;
+        for (int i = 0; i < now.n; i++)
+        {
+            float d = Vector2.Distance(ToScreen(Where(i, frac), side), local);
+            if (d < best) { best = d; pick = now.id[i]; }
+        }
+        selectedId = pick;
+    }
+
+    void OnGUI()
+    {
+        Event ev = Event.current;
+        if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Tab) { active = !active; ev.Use(); }
+        if (!active) return;
+
+        GUI.depth = -10;   // 옛 뷰어 위에 그린다
+        if (font != null) GUI.skin.font = font;
+
+        const float panelW = 340f;
+        const float pad = 10f;
+        GUI.color = new Color(0.07f, 0.07f, 0.08f, 1f);
+        GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), white);
+        GUI.color = Color.white;
+
+        float side = Mathf.Max(64f, Mathf.Min(Screen.height - 2 * pad, Screen.width - panelW - 3 * pad));
+        var mainRect = new Rect(pad, pad, side, side);
+        float panelX = side + 2 * pad;
+        float frac = playing ? Mathf.Clamp01(pos - (int)pos) : 0f;
+        bool ready = fs != null && frameCount > 0;
+
+        // 따라가기: 고른 주민이 화면 가운데에 오게
+        int selIndex = -1;
+        if (ready && selectedId >= 0 && now.index.TryGetValue(selectedId, out selIndex))
+        {
+            Vector2 c = Where(selIndex, frac);
+            center = new Vector2((c.x + 0.5f) / width, 1f - (c.y + 0.5f) / height);
+        }
+        else selIndex = -1;
+
+        // ---- 입력
+        if (ev.type == EventType.KeyDown && GUIUtility.keyboardControl == 0)
+        {
+            if (ev.keyCode == KeyCode.Space) { playing = !playing; ev.Use(); }
+            else if (ev.keyCode == KeyCode.RightArrow) { playing = false; pos = Mathf.Min((int)pos + 1, frameCount - 1); ev.Use(); }
+            else if (ev.keyCode == KeyCode.LeftArrow) { playing = false; pos = Mathf.Max((int)pos - 1, 0); ev.Use(); }
+            else if (ev.keyCode == KeyCode.Alpha1) { mode = 0; ev.Use(); }
+            else if (ev.keyCode == KeyCode.Alpha2) { mode = 1; ev.Use(); }
+            else if (ev.keyCode == KeyCode.Alpha3) { mode = 2; ev.Use(); }
+            else if (ev.keyCode == KeyCode.Alpha4) { mode = 3; ev.Use(); }
+        }
+        if (mainRect.Contains(ev.mousePosition))
+        {
+            if (ev.type == EventType.ScrollWheel)
+            {
+                zoom = Mathf.Clamp(zoom * (ev.delta.y > 0 ? 1f / 1.25f : 1.25f), 1f, 64f);
+                ev.Use();
+            }
+            else if (ev.type == EventType.MouseDown && ev.button == 0)
+            {
+                pressAt = ev.mousePosition;
+            }
+            else if (ev.type == EventType.MouseDrag && ev.button == 0)
+            {
+                selectedId = -1;   // 끌면 따라가기를 놓는다
+                center.x = Mathf.Repeat(center.x - ev.delta.x / side / zoom, 1f);
+                center.y = Mathf.Repeat(center.y + ev.delta.y / side / zoom, 1f);
+                ev.Use();
+            }
+            else if (ev.type == EventType.MouseUp && ev.button == 0 && ready)
+            {
+                if (Vector2.Distance(pressAt, ev.mousePosition) < 4f)
+                    SelectAt(ev.mousePosition - new Vector2(mainRect.x, mainRect.y), side, frac);
+            }
+        }
+
+        // ---- 세계
+        if (ready && ev.type == EventType.Repaint)
+        {
+            Texture2D tex = mode == 0 ? viewTex : mode == 1 ? heatTex : mode == 2 ? kindTex : terrainTex;
+            float span = 1f / zoom;
+            var uv = new Rect(center.x - span / 2f, center.y - span / 2f, span, span);
+            GUI.DrawTextureWithTexCoords(mainRect, tex, uv);
+        }
+        // 화면 밖으로 나가는 주민은 잘라 낸다. (묶음은 모든 이벤트에서 똑같이 열고 닫아야 다른 칸의 입력이 꼬이지 않는다)
+        GUI.BeginGroup(mainRect);
+        if (ready && ev.type == EventType.Repaint && showCreatures && now.n > 0) DrawCreatures(side, frac);
+        GUI.EndGroup();
+
+        // ---- 패널
+        GUILayout.BeginArea(new Rect(panelX, pad, panelW, Screen.height - 2 * pad));
+        GUILayout.Label("누리 — 세계");
+        // ---- 기록 고르기 (맨 위에 둔다: 아래 내용이 길어져도 밀려나지 않게)
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("기록 고르기 (새것이 위)");
+        if (GUILayout.Button("목록 새로 읽기", GUILayout.Width(110))) FindRuns();
+        GUILayout.EndHorizontal();
+        runsScroll = GUILayout.BeginScrollView(runsScroll, GUILayout.Height(Mathf.Min(118f, 8f + 22f * Mathf.Max(1, runs.Count))));
+        for (int i = 0; i < runs.Count; i++)
+        {
+            bool cur = runs[i] == path && fs != null;
+            if (GUILayout.Button((cur ? "▶ " : "") + RunName(runs[i]), GUILayout.Height(20)) && !cur)
+            {
+                path = runs[i];
+                Open();
+                active = true;
+            }
+        }
+        if (runs.Count == 0) GUILayout.Label("runs 폴더에 기록이 없다");
+        GUILayout.EndScrollView();
+        GUILayout.BeginHorizontal();
+        path = GUILayout.TextField(path);
+        if (GUILayout.Button("열기", GUILayout.Width(50))) { Open(); active = true; }
+        GUILayout.EndHorizontal();
+        if (error != "") GUILayout.Label("오류: " + error);
+        GUILayout.Space(6);
+        if (ready)
+        {
+            float yearNow = (float)step / Mathf.Max(1, year);
+            float prev = Mathf.Sin(2f * Mathf.PI * (step - 10) / Mathf.Max(1, year));
+            GUILayout.Label(string.Format("{0:0.00}년째  (스텝 {1})", yearNow, step));
+            GUILayout.Label("북쪽: " + SeasonName(season, prev) + "   /   남쪽: " + SeasonName(-season, -prev));
+            if (version >= 3) GUILayout.Label("주민 " + now.n + "마리");
+            GUILayout.Space(6);
+
+            GUILayout.Label(string.Format("프레임 {0} / {1}", (int)pos + 1, frameCount));
+            float np = GUILayout.HorizontalSlider(pos, 0f, Mathf.Max(1, frameCount - 1));
+            if (Mathf.Abs(np - pos) > 0.001f) { pos = np; playing = false; }
+            GUILayout.Space(6);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(playing ? "정지" : "재생")) playing = !playing;
+            if (GUILayout.Button("처음으로")) pos = 0f;
+            GUILayout.EndHorizontal();
+            GUILayout.Label(string.Format("빠르기: 초당 {0:0.#} 프레임", Mathf.Pow(2f, speedExp)));
+            speedExp = GUILayout.HorizontalSlider(speedExp, 0f, 10f);
+            GUILayout.Space(10);
+
+            GUILayout.Label("보기");
+            mode = GUILayout.Toolbar(mode, new[] { "1 모습", "2 기온", "3 식물", "4 지형" });
+            GUILayout.Space(6);
+            if (mode == 0)
+                GUILayout.Label("초록 = 식물, 모래색 = 메마른 땅, 갈색 = 젖은 흙,\n회색 = 바위, 파랑 = 강과 호수, 흰색 = 눈과 얼음");
+            else if (mode == 1)
+                GUILayout.Label("보라·파랑 = 영하, 흰색 = 0도 안팎,\n초록 = 선선함, 노랑 = 따뜻함, 빨강 = 더움");
+            else if (mode == 2)
+                GUILayout.Label("식물의 유전자를 색으로 본 것.\n빨강 = 더위를 좋아함, 초록 = 물 욕심이 큼,\n파랑 = 넓은 기온을 견딤. 색이 다르면 다른 식물.");
+            else
+                GUILayout.Label("주황 = 가파른 곳 (가기 힘듦),\n빨강 = 절벽 (못 감), 짙은 파랑 = 깊은 바다");
+            GUILayout.Space(6);
+            if (version >= 3)
+            {
+                showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기 (밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림)");
+                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중");
+            }
+            GUILayout.Space(10);
+            GUILayout.Label(string.Format("확대 {0:0.0}배  (휠 = 확대·축소, 드래그 = 이동)", zoom));
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("전체 보기")) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; }
+            if (GUILayout.Button("가까이")) zoom = Mathf.Max(zoom, 12f);
+            GUILayout.EndHorizontal();
+
+            // ---- 고른 주민
+            GUILayout.Space(12);
+            if (selIndex >= 0)
+            {
+                int a = now.action[selIndex];
+                string act = a == 255 ? "방금 태어남" : (a < ActionNames.Length ? ActionNames[a] : "?");
+                GUILayout.Label("따라가는 주민  #" + now.id[selIndex]);
+                GUILayout.Label(string.Format("몸 크기 {0:0.00}", now.body[selIndex]));
+                GUILayout.Label(string.Format("에너지 {0:0}%", now.energy[selIndex] / 255f * 100f));
+                if (version >= 4)
+                {
+                    GUILayout.Label(string.Format("몸의 물기 {0:0}%", now.wet[selIndex] / 255f * 100f));
+                    GUILayout.Label(string.Format("헤엄 능력 {0:0}%", now.swim[selIndex] / 255f * 100f));
+                    if (now.speed[selIndex] > 0)
+                    {
+                        float sp = now.speed[selIndex] / 255f * 3f;
+                        float stride = Mathf.Min(1f, sp * Mathf.Pow(Mathf.Max(now.body[selIndex], 0.0001f), 1f / 3f));
+                        GUILayout.Label(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
+                    }
+                    int wq = now.water[selIndex];
+                    GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));
+                }
+                GUILayout.Label("세대 " + now.gen[selIndex]);
+                GUILayout.Label("방금 한 것: " + act);
+                if (GUILayout.Button("놓기")) selectedId = -1;
+            }
+            else if (selectedId >= 0)
+            {
+                GUILayout.Label("따라가던 주민 #" + selectedId + " 은(는) 죽었다");
+                if (GUILayout.Button("확인")) selectedId = -1;
+            }
+            else if (version >= 3)
+            {
+                GUILayout.Label("주민을 클릭하면 따라간다");
+            }
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.Label("Tab = 옛 주민 뷰어와 바꾸기");
+        GUILayout.EndArea();
+    }
+}

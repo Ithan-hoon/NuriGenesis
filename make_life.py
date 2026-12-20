@@ -1,0 +1,147 @@
+"""세계에 식물을 키운 뒤 주민을 올려서 돌린다.
+
+    python make_life.py --seed 1 --plant-years 10 --years 10
+
+식물만 키운 세계는 runs/life/seedN/planet.pkl 에 저장해 두고 다음에 다시 쓴다.
+"""
+
+import argparse
+import json
+import pickle
+import time
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+from nuri import picture as pic
+from nuri.life import FLESH, G_BABY, G_SIZE, G_SPEED, G_SWIM, Life, LifeConfig
+from nuri.planet import Planet, PlanetConfig
+
+p = argparse.ArgumentParser()
+p.add_argument("--seed", type=int, default=1)
+p.add_argument("--size", type=int, default=256)
+p.add_argument("--plant-years", type=int, default=10, help="주민을 올리기 전에 식물만 키우는 햇수")
+p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수")
+p.add_argument("--pop", type=int, default=300, help="처음 주민 수이자 창세 보충 하한")
+p.add_argument("--frames", type=int, default=40, help="기록할 때 한 해에 남길 프레임 수")
+p.add_argument("--no-record", action="store_true", help="Unity용 기록을 남기지 않는다")
+p.add_argument("--record-years", type=float, default=2.0, help="마지막 몇 해를 기록할지")
+p.add_argument("--no-body", action="store_true", help="몸과 성장을 끈다 (첫 판과 비교용)")
+p.add_argument("--out", default="runs/life")
+p.add_argument("--island", type=float, default=0.0, help="섬의 반지름 (세계 너비에 대한 비율, 0이면 없음)")
+p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 섬으로 옮기는 해")
+p.add_argument("--settlers", type=int, default=150)
+p.add_argument("--plant-energy", type=float, default=60.0, help="식물 1을 먹으면 얻는 에너지")
+a = p.parse_args()
+
+out = Path(a.out) / f"seed{a.seed}"
+out.mkdir(parents=True, exist_ok=True)
+t0 = time.time()
+saved = out / f"planet_{a.size}_y{a.plant_years}.pkl"
+if saved.exists():
+    w = pickle.loads(saved.read_bytes())
+    print(f"저장해 둔 세계를 읽음: {saved}", flush=True)
+else:
+    w = Planet(PlanetConfig(seed=a.seed, width=a.size, height=a.size, island=a.island))
+    year = w.cfg.year
+    for _ in range(year):
+        w.step()
+    w.sow()
+    for _ in range(a.plant_years * year):
+        w.step()
+    saved.write_bytes(pickle.dumps(w))
+    print(f"식물만 {a.plant_years}년 키움 ({time.time() - t0:.0f}초) → {saved}", flush=True)
+year = w.cfg.year
+land = w.land
+island = getattr(w, "island", np.zeros_like(land))
+if island.any():
+    print(f"섬: {island.sum()}칸 (본토 {(land & ~island).sum()}칸), 식물이 있는 섬 땅 {(w.plant[island] > 0).mean():.0%}", flush=True)
+print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}, 흙의 양분 {w.nutr[land].mean():.2f}", flush=True)
+
+life = Life(w, LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy))
+rec = None
+if not a.no_record:
+    from nuri.planet_replay import PlanetRecorder
+
+    rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
+
+rows, acc = [], Counter()
+half = year // 2
+for step in range(1, a.years * year + 1):
+    w.step()
+    st = life.step()
+    for k, v in st.items():
+        if k not in ("pop", "mean_gen", "max_gen"):
+            acc[k] += v
+    acc["pop_sum"] += st["pop"]
+    if rec:
+        rec.maybe_write(w)
+    if island.any() and step == int(a.settle_year * year):
+        print(f"  섬으로 옮김: {life.settle(island, a.settlers, land & ~island)}마리", flush=True)
+    if step % half == 0:
+        n = max(acc["pop_sum"], 1)
+        moves = sum(acc[k] for k in acc if k.startswith("move_"))
+        row = {
+            "year": step / year,
+            "pop": st["pop"],
+            "pop_mean": acc["pop_sum"] / half,
+            "spawned": acc["spawned"],
+            "births": acc["births"],
+            "starved": acc["deaths_starve"],
+            "aged": acc["deaths_age"],
+            "thirst": acc["deaths_thirst"],
+            "drowned": acc["deaths_drown"],
+            "drinks": acc["drinks"] / n * 1000,
+            "in_water": acc["in_water"] / n,
+            "in_deep": acc["in_deep"] / n,
+            "swim_gene": float(life.genome[:, G_SWIM].mean()) if life.n else 0.0,
+            "swim_p95": float(np.quantile(life.genome[:, G_SWIM], 0.95)) if life.n else 0.0,
+            "wet": float(life.wet.mean()) if life.n else 0.0,
+            "speed_gene": float(life.genome[:, G_SPEED].mean()) if life.n else 0.0,
+            "stride": float((life.genome[:, G_SPEED] * life.body() ** (1 / 3)).clip(max=1).mean()) if life.n else 0.0,
+            "lifespan": acc["age_at_death"] / max(acc["deaths_starve"] + acc["deaths_age"], 1),
+            "size_gene": float(life.genome[:, G_SIZE].mean()) if life.n else 0.0,
+            "baby_gene": float(life.genome[:, G_BABY].mean()) if life.n else 0.0,
+            "body": float(life.body().mean()) if life.n else 0.0,
+            "grown": float((life.hp >= 0.9 * FLESH * life.genome[:, G_SIZE]).mean()) if life.n else 0.0,
+            "mean_gen": st["mean_gen"],
+            "max_gen": st["max_gen"],
+            "move_share": moves / n,
+            "mouth_share": acc["mouth"] / n,
+            "rest_share": acc["rest"] / n,
+            "repro_share": acc["reproduce"] / n,
+            "mouth_hit": acc["mouth_hit"] / max(acc["mouth"], 1),
+            "blocked": acc["blocked_moves"] / max(moves, 1),
+            "plant_land": float((w.plant[land] > 0).mean()),
+            "green_land": float((w.plant[land] > 0.3).mean()),
+            "nutr": float(w.nutr[land].mean()),
+            "lat_min": float(w.lat[life.y, life.x].min()) if life.n else 0.0,
+            "lat_max": float(w.lat[life.y, life.x].max()) if life.n else 0.0,
+        }
+        rows.append(row)
+        print(
+            f"  {row['year']:4.1f}년: 주민 {row['pop']:5d} (평균 {row['pop_mean']:.0f}), 보충 {row['spawned']:5d}, 출생 {row['births']:6d}, 굶음 {row['starved']:5d} (목마름 {row['thirst']:5d}, 빠짐 {row['drowned']:5d}), 늙음 {row['aged']:3d}, "
+            f"세대 {row['mean_gen']:.0f}, 수명 {row['lifespan']:.0f}, 다 자란 크기 {row['size_gene']:.2f}, 태어날 때 {row['baby_gene']:.2f}, 지금 몸 {row['body']:.2f}, 다 자람 {row['grown']:.0%} 속도 {row['speed_gene']:.2f} 보폭 {row['stride']:.2f} | 헤엄 {row['swim_gene']:.2f}(위쪽 {row['swim_p95']:.2f}) 물기 {row['wet']:.2f} 천 스텝당 마심 {row['drinks']:.0f} 물속 {row['in_water']:.0%}(깊은 데 {row['in_deep']:.1%}) | 걷기 {row['move_share']:.0%} 입 {row['mouth_share']:.0%}(맞힘 {row['mouth_hit']:.0%}) 쉬기 {row['rest_share']:.0%} 번식 {row['repro_share']:.0%} 막힘 {row['blocked']:.0%} | "
+            f"우거진 땅 {row['green_land']:.0%} 양분 {row['nutr']:.2f} 위도 {row['lat_min']:+.2f}~{row['lat_max']:+.2f} ({time.time() - t0:.0f}초)",
+            flush=True,
+        )
+        if island.any():
+            on = island[life.y, life.x]
+            for name, m in (("본토", ~on), ("섬", on)):
+                if m.any():
+                    g = life.genome[m]
+                    row[name] = {"pop": int(m.sum()), "size_gene": float(g[:, G_SIZE].mean()), "baby_gene": float(g[:, G_BABY].mean()), "body": float(life.body()[m].mean()), "swim": float(g[:, G_SWIM].mean()), "gen": float(life.gen[m].mean())}
+                    r = row[name]
+                    print(f"        {name}: {r['pop']:5d}마리, 다 자란 크기 {r['size_gene']:.2f}, 태어날 때 {r['baby_gene']:.2f}, 지금 몸 {r['body']:.2f}, 헤엄 {r['swim']:.2f}, 세대 {r['gen']:.0f} | 우거진 땅 {(w.plant[island if name == '섬' else land & ~island] > 0.3).mean():.0%}", flush=True)
+                else:
+                    print(f"        {name}: 없음", flush=True)
+        acc.clear()
+if rec:
+    rec.close()
+
+img = pic.view(w)
+img[life.y, life.x] = (255, 40, 200)
+pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
+(out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+print(f"끝: {time.time() - t0:.0f}초 → {out}")

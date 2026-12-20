@@ -1,0 +1,88 @@
+"""세계의 기록 파일 (.nurw). Unity의 WorldViewer.cs가 읽는다.
+
+형식 v4 (모두 리틀 엔디언):
+  머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수   (4바이트 + int32 5개)
+  고정: 지형 그림 1장
+  프레임 반복:
+    스텝 (int32), 계절 (float32, 북반구 기준 -1~1), 이 프레임의 나머지 길이 (int32, 바이트), 깃발 (int32, 1 = 그림 있음)
+    [그림이 있으면] 그림 3장: 모습, 기온, 식물 종류
+    주민 수 (int32), 주민마다 20바이트 (v3은 앞의 16바이트만):
+      id (int32), x (uint16), y (uint16, 위가 0), 몸 크기 (float32), 직전 행동 (uint8, 255 = 방금 태어남),
+      에너지 (uint8, 통에 찬 정도 0~255), 세대 (uint16, 65535에서 멈춤),
+      물기 (uint8, 0~255), 헤엄 능력 (uint8, 0~255), 물속 (uint8: 0 = 땅, 1 = 걸어서 건너는 중, 2 = 헤엄치는 중), 속도 유전자 (uint8, 3을 255로. 0이면 없음)
+  그림 1장 = 압축한 길이 (int32) + 압축한 바이트 (머리 없는 deflate). 풀면 너비×높이×3 바이트 (RGB).
+그림은 Unity가 그대로 읽도록 아래 줄부터 적는다 (남쪽이 먼저). 주민의 y는 위가 0이다.
+주민 프레임은 그림보다 훨씬 자주 남긴다 (움직임을 보려고). 뷰어는 가장 가까운 앞쪽 그림을 쓴다.
+v2 (주민 없음, 프레임마다 그림, 깃발 없음)도 뷰어가 읽는다.
+"""
+
+from __future__ import annotations
+
+import struct
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+from nuri import life as life_mod
+from nuri import picture as pic
+
+MAGIC = b"NURW"
+VERSION = 4
+
+
+def _bytes(img) -> bytes:
+    c = zlib.compressobj(6, zlib.DEFLATED, -15)
+    data = c.compress(pic.to_u8(img)[::-1].tobytes()) + c.flush()
+    return struct.pack("<i", len(data)) + data
+
+
+CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1")])
+
+
+class PlanetRecorder:
+    """every 스텝마다 그림을, life가 있으면 life_every 스텝마다 주민을 남긴다."""
+
+    def __init__(self, path: str | Path, planet, every: int, start: int = 0, life=None, life_every: int = 2):
+        self.every, self.start, self.life, self.life_every = every, start, life, life_every
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(path, "wb")
+        cfg = planet.cfg
+        self.f.write(MAGIC + struct.pack("<iiiii", VERSION, cfg.width, cfg.height, every, cfg.year))
+        self.f.write(_bytes(pic.terrain(planet)))
+        self.first = True
+
+    def _creatures(self) -> bytes:
+        life = self.life
+        if life is None or life.n == 0:
+            return struct.pack("<i", 0)
+        rec = np.zeros(life.n, dtype=CREATURE)
+        body = life.body()
+        rec["id"], rec["x"], rec["y"], rec["body"] = life.ids, life.x, life.y, body
+        rec["action"] = life.last_action
+        rec["energy"] = np.clip(255.0 * life.energy / (life.cfg.max_energy * np.maximum(body, 1e-6)), 0, 255)
+        rec["gen"] = np.minimum(life.gen, 65535)
+        rec["wet"] = np.clip(255.0 * life.wet, 0, 255)
+        rec["speed"] = np.clip(255.0 * life.genome[:, life_mod.G_SPEED] / 3.0, 1, 255)
+        rec["swim"] = np.clip(255.0 * life.genome[:, life_mod.G_SWIM], 0, 255)
+        here = life.depth()[life.y, life.x]
+        rec["water"] = np.where(here > life.cfg.wade_depth * body ** (1.0 / 3.0), 2, np.where(here > 0.05, 1, 0))
+        return struct.pack("<i", life.n) + rec.tobytes()
+
+    def maybe_write(self, planet) -> None:
+        if planet.t < self.start:
+            return
+        images = self.first or planet.t % self.every == 0
+        if not images and (self.life is None or planet.t % self.life_every != 0):
+            return
+        self.first = False
+        body = b""
+        if images:
+            body = _bytes(pic.view(planet)) + _bytes(pic.heat(planet)) + _bytes(pic.kinds(planet))
+        body += self._creatures()
+        self.f.write(struct.pack("<ifii", planet.t, planet.season(), len(body), 1 if images else 0) + body)
+        if images:
+            self.f.flush()
+
+    def close(self) -> None:
+        self.f.close()
