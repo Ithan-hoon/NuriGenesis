@@ -125,6 +125,9 @@ for step in range(1, a.years * year + 1):
             "max_gen": st["max_gen"],
             "move_share": moves / n,
             "turn_share": (acc["turn_left"] + acc["turn_right"]) / n,
+            "nose_gene": float(life.genome[:, life_mod.G_NOSE].mean()) if life.n else 0.0,
+            "scent_gene": float(life.genome[:, life_mod.G_SCENT].mean()) if life.n else 0.0,
+            "meaty": float((life.meat_smell() > 0.1).mean()) if life.n else 0.0,
             "fov_gene": float(life.genome[:, life_mod.G_FOV].mean()) if life.n else 0.0,
             "mouth_share": acc["mouth"] / n,
             "rest_share": acc["rest"] / n,
@@ -149,7 +152,7 @@ for step in range(1, a.years * year + 1):
             f"우거진 땅 {row['green_land']:.0%} 양분 {row['nutr']:.2f} 위도 {row['lat_min']:+.2f}~{row['lat_max']:+.2f} ({time.time() - t0:.0f}초)",
             flush=True,
         )
-        print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도", flush=True)
+        print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도, 후각 {row['nose_gene']:.2f}, 냄새 세기 {row['scent_gene']:.2f}, 살 냄새 나는 주민 {row['meaty']:.0%}", flush=True)
         print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
         if island.any():
             on = island[life.y, life.x]

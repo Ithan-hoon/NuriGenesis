@@ -1,6 +1,6 @@
 """세계의 기록 파일 (.nurw). Unity의 WorldViewer.cs가 읽는다.
 
-형식 v8 (모두 리틀 엔디언):
+형식 v9 (모두 리틀 엔디언):
   머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수   (4바이트 + int32 5개)
   고정: 지형 그림 1장
   프레임 반복:
@@ -28,7 +28,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 8
+VERSION = 9
 
 
 def _bytes(img) -> bytes:
@@ -37,7 +37,9 @@ def _bytes(img) -> bytes:
     return struct.pack("<i", len(data)) + data
 
 
-CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+# v9: 주민마다 후각 지수(uint8, 3을 255로), 냄새의 세기(uint8, 3을 255로), 살 냄새(uint8, 0~255)가 더해짐 (주민 머리 25바이트).
+#     mind의 본 것이 130개: v8의 106개 뒤에 코 24개 (향한 쪽 기준 8방향 × 냄새의 세기, 낯선 냄새, 살 냄새). 130 + 16 + 7 = 153바이트.
 # v8: 주민마다 향한 쪽(uint8, 0 = 북, 시계 방향 8방향)과 시야각(uint8, 360도를 255로)이 더해짐. 행동 7개(앞으로, 왼쪽·오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기).
 #     mind = 본 것 106개(눈 25자리 × 식물·다른 주민·높낮이·물, 발밑 식물·물, 자기 에너지·몸 크기·물기·살집) + 가운데 층 16 + 확률 7 = 129바이트.
 # v7: 행동이 12개(물기)라 mind가 131바이트. 물속 칸의 4의 자리 = 지난 턴에 물렸다.
@@ -70,6 +72,9 @@ class PlanetRecorder:
         rec["wet"] = np.clip(255.0 * life.wet, 0, 255)
         rec["speed"] = np.clip(255.0 * life.genome[:, life_mod.G_SPEED] / 3.0, 1, 255)
         rec["face"] = life.face
+        rec["nose"] = np.clip(255.0 * life.genome[:, life_mod.G_NOSE] / 3.0, 0, 255)
+        rec["scent"] = np.clip(255.0 * life.genome[:, life_mod.G_SCENT] / 3.0, 0, 255)
+        rec["meat"] = np.clip(255.0 * life.meat_smell(body), 0, 255)
         rec["fov"] = np.clip(255.0 * life.genome[:, life_mod.G_FOV] / 360.0, 0, 255)
         rec["swim"] = np.clip(255.0 * life.genome[:, life_mod.G_SWIM], 0, 255)
         here = life.depth()[life.y, life.x]

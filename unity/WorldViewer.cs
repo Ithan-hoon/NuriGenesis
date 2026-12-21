@@ -35,7 +35,7 @@ public class WorldViewer : MonoBehaviour
     int mindAt = 20;
     int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
     int MindSize { get { return nIn + 16 + nAct; } }   // 본 것 + 가운데 층 16 + 행동별 확률
-    const int MaxMind = 140;
+    const int MaxMind = 160;
 
     // 한 프레임의 주민들
     class Crowd
@@ -43,7 +43,7 @@ public class WorldViewer : MonoBehaviour
         public int n;
         public int[] id = new int[0];
         public float[] x = new float[0], y = new float[0], body = new float[0];
-        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0];
+        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0], nose = new byte[0], scent = new byte[0], meat = new byte[0];
         public int[] gen = new int[0];
         public byte[] mind = new byte[0];
         public readonly Dictionary<int, int> index = new Dictionary<int, int>();
@@ -55,7 +55,7 @@ public class WorldViewer : MonoBehaviour
             int cap = Mathf.Max(count, id.Length * 2);
             id = new int[cap]; x = new float[cap]; y = new float[cap]; body = new float[cap];
             action = new byte[cap]; energy = new byte[cap]; gen = new int[cap];
-            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap];
+            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap]; nose = new byte[cap]; scent = new byte[cap]; meat = new byte[cap];
             mind = new byte[cap * MaxMind];
         }
     }
@@ -183,10 +183,10 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 8) throw new Exception("모르는 형식 버전: " + version);
-            nIn = version >= 8 ? 106 : version >= 6 ? 103 : 102;
+            if (version < 2 || version > 9) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
-            mindAt = version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
+            mindAt = version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
             creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
             frameHead = version == 2 ? 12 : 16;
             width = BitConverter.ToInt32(head, 8);
@@ -309,6 +309,7 @@ public class WorldViewer : MonoBehaviour
             if (creatureSize >= 20) { c.wet[i] = raw[o + 16]; c.swim[i] = raw[o + 17]; c.water[i] = raw[o + 18]; c.speed[i] = raw[o + 19]; }
             else { c.wet[i] = 255; c.swim[i] = 0; c.water[i] = 0; c.speed[i] = 0; }
             if (version >= 8) { c.face[i] = raw[o + 20]; c.fov[i] = raw[o + 21]; } else { c.face[i] = 255; c.fov[i] = 0; }
+            if (version >= 9) { c.nose[i] = raw[o + 22]; c.scent[i] = raw[o + 23]; c.meat[i] = raw[o + 24]; }
             if (version >= 5) Buffer.BlockCopy(raw, o + mindAt, c.mind, i * MindSize, MindSize);
             c.index[c.id[i]] = i;
         }
@@ -438,6 +439,12 @@ public class WorldViewer : MonoBehaviour
                 GUI.DrawTexture(new Rect(r.x - edge, r.y - edge, r.width + 2f * edge, r.height + 2f * edge), disc);
                 GUI.color = EnergyColor(now.energy[i]);
                 GUI.DrawTexture(r, disc);
+                if (version >= 9 && now.meat[i] > 12)
+                {
+                    // 살 냄새: 몸 둘레의 붉은 기운 (진할수록 최근에 살을 많이 먹었다)
+                    GUI.color = new Color(1f, 0.15f, 0.1f, 0.12f + 0.3f * now.meat[i] / 255f);
+                    GUI.DrawTexture(new Rect(r.x - size * 0.6f, r.y - size * 0.6f, size * 2.2f, size * 2.2f), disc);
+                }
                 if (now.face[i] < 8)
                 {
                     // 눈 두 개: 향한 쪽에 흰자, 그 안에 앞을 보는 검은 눈동자
@@ -544,6 +551,28 @@ public class WorldViewer : MonoBehaviour
         {
             float v = (sbyte)now.mind[b + nIn + k] / 127f;
             Fill(new Rect(x0 + 92f + k * 19f, hy + 3f, 17f, 17f), v >= 0f ? Color.Lerp(dark, new Color(0.75f, 0.55f, 1f), v) : Color.Lerp(dark, new Color(0.2f, 0.8f, 0.7f), -v));
+        }
+        if (version >= 9)
+        {
+            // 코: 향한 쪽(위)을 기준으로 8방향에서 나는 냄새
+            float sx = x0 + 414f;
+            Fill(new Rect(sx, y0, 150f, 310f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
+            GUI.color = Color.white;
+            GUI.Label(new Rect(sx + 8f, y0 + 4f, 140f, 22f), "코로 맡은 것 (위 = 앞)");
+            string[] sn = { "냄새의 세기", "낯선 냄새", "살 냄새" };
+            Color[] sc2 = { new Color(0.95f, 0.85f, 0.4f), new Color(0.6f, 0.75f, 1f), new Color(1f, 0.3f, 0.3f) };
+            for (int g = 0; g < 3; g++)
+            {
+                float cy = y0 + 30f + g * 92f;
+                GUI.color = Color.white;
+                GUI.Label(new Rect(sx + 8f, cy, 80f, 22f), sn[g]);
+                for (int d = 0; d < 8; d++)
+                {
+                    float v = Mathf.Clamp01((sbyte)now.mind[b + 106 + g * 8 + d] / 127f);
+                    Fill(new Rect(sx + 82f + (FaceX[d] + 1) * 21f, cy + 20f + (FaceY[d] + 1) * 21f, 20f, 20f), Color.Lerp(dark, sc2[g], Mathf.Sqrt(v)));
+                }
+                Fill(new Rect(sx + 82f + 21f + 8f, cy + 20f + 21f + 8f, 4f, 4f), Color.white);
+            }
         }
         // 고르는 것. 노란 테두리 = 실제로 고른 것.
         int chosen = now.action[i];
@@ -807,7 +836,7 @@ public class WorldViewer : MonoBehaviour
             if (version >= 3)
             {
                 showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기 (밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림)");
-                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸");
+                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다\n붉은 기운 = 살 냄새가 나는 주민\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸");
             }
             GUILayout.Space(10);
             GUILayout.Label(string.Format("확대 {0:0.0}배  (휠 = 확대·축소, 드래그 = 이동)", zoom));
@@ -838,6 +867,7 @@ public class WorldViewer : MonoBehaviour
                         GUILayout.Label(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
                     }
                     if (version >= 8) GUILayout.Label(string.Format("시야각 {0:0}도  (볼 수 있는 거리 {1:0.0}칸)", now.fov[selIndex] / 255f * 360f, Mathf.Sqrt(50f / Mathf.Max(now.fov[selIndex] / 255f * 2f * Mathf.PI, 0.01f))));
+                    if (version >= 9) GUILayout.Label(string.Format("후각 {0:0.00}   냄새의 세기 {1:0.00}\n몸에서 나는 살 냄새 {2:0}%", now.nose[selIndex] / 255f * 3f, now.scent[selIndex] / 255f * 3f, now.meat[selIndex] / 255f * 100f));
                     int wq = now.water[selIndex] & 3;
                     if ((now.water[selIndex] & 4) != 0) GUILayout.Label("방금 물렸다!");
                     GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));

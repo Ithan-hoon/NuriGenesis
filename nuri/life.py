@@ -24,6 +24,10 @@
 - 눈: 앞쪽 부채꼴만 본다. 부채꼴의 각도(시야각)는 유전자다. 눈이 보는 넓이는 같아서, 좁게 보면 멀리 보고 넓게 보면 가까이 본다.
   눈에는 가로 5 × 세로 5 = 25개의 자리가 있다 (가로 = 왼쪽~오른쪽, 세로 = 가까이~멀리). 부채꼴 안의 칸은 빠짐없이 어느 한 자리에 들어온다.
   자리의 값: 식물·높낮이·물은 그 자리에 들어온 칸들의 평균, 다른 주민은 몸 크기의 합. 먼 자리일수록 칸이 많이 들어와 흐릿하다.
+- 냄새: 몸에서는 냄새가 난다. 세기 = 몸의 겉넓이(몸 크기의 2/3 제곱) × 냄새 유전자. 거리의 제곱으로 옅어진다.
+  코는 사방을 맡지만 어느 쪽에서 얼마나 나는지만 안다 (향한 쪽을 기준으로 8방향). 맡는 값 = 그 자리에 닿은 냄새 × 후각 지수(유전자).
+  세 가지가 따로 들어온다: 냄새의 세기, 그 가운데 낯선 냄새(몸 냄새 표식이 나와 다른 정도), 살 냄새(최근에 남의 살을 먹은 주민에게서 난다).
+  좋은 코는 유지비가 든다. 타고난 것보다 냄새를 죽이는 데도 유지비가 든다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -52,7 +56,15 @@ EYE_OX, EYE_OY = _ox[_near], _oy[_near]  # 제 자리를 뺀 둘레의 칸
 EYE_DIST = np.hypot(EYE_OX, EYE_OY)
 EYE_ANG = np.arctan2(EYE_OX, -EYE_OY)  # 북쪽이 0, 시계 방향
 FACE_ANG = np.arange(8) * np.pi / 4.0  # 향한 쪽의 각도 (북쪽이 0, 시계 방향)
-N_IN = 4 * N_EYE + 2 + 4  # 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집
+SMELL_R = 8  # 냄새가 닿는 가장 먼 거리 (칸)
+_sy, _sx = np.mgrid[-SMELL_R : SMELL_R + 1, -SMELL_R : SMELL_R + 1]
+_sn = ((_sx != 0) | (_sy != 0)) & (np.hypot(_sx, _sy) <= SMELL_R)
+SMELL_OX, SMELL_OY = _sx[_sn], _sy[_sn]
+SMELL_D2 = (SMELL_OX**2 + SMELL_OY**2).astype(np.float64)
+SMELL_DIR = np.rint(np.arctan2(SMELL_OX, -SMELL_OY) / (np.pi / 4.0)).astype(np.int64) % 8  # 그 칸이 있는 쪽 (0 = 북, 시계 방향)
+N_SMELL = 3 * 8  # 8방향 × (냄새의 세기, 낯선 냄새, 살 냄새)
+N_MARK = 4  # 몸 냄새 표식의 숫자 개수
+N_IN = 4 * N_EYE + 2 + 4 + N_SMELL  # 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
 N_HID = 16
 N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_ACTIONS + N_ACTIONS
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
@@ -60,7 +72,10 @@ G_BABY = N_BRAIN + 1  # 태어날 때의 크기 (다 자란 크기에 대한 비
 G_SWIM = N_BRAIN + 2  # 헤엄 능력 (0~1)
 G_SPEED = N_BRAIN + 3  # 걷는 빠르기 (1 = 기준)
 G_FOV = N_BRAIN + 4  # 시야각 (도)
-N_PARAMS = N_BRAIN + 5
+G_NOSE = N_BRAIN + 5  # 후각 지수 (1 = 기준)
+G_SCENT = N_BRAIN + 6  # 냄새의 세기 (1 = 타고난 그대로)
+G_MARK = N_BRAIN + 7  # 몸 냄새 표식 (기능 없는 숫자 N_MARK개)
+N_PARAMS = N_BRAIN + 7 + N_MARK
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
@@ -119,6 +134,13 @@ class LifeConfig:
     fov_min: float = 30.0
     mut_fov: float = 5.0  # 시야각의 변이 (도)
     cost_turn: float = 0.05  # 도는 데 드는 힘 (몸 크기 1 기준)
+    # 냄새 (수치는 잠정)
+    nose_keep: float = 0.1  # 후각 지수 1을 갖고 있는 데 드는 유지비 (배). 지수의 제곱에 비례해 가파르게 는다
+    hide_keep: float = 0.3  # 냄새를 타고난 것보다 죽이는 데 드는 유지비 (다 죽이면 이만큼 배)
+    meat_fade: float = 0.98  # 살 냄새가 턴마다 남는 비율 (35턴쯤에 절반)
+    mark_far: float = 1.0  # 몸 냄새 표식이 이만큼 다르면 완전히 낯선 냄새
+    mut_nose: float = 0.05
+    mut_scent: float = 0.05
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
@@ -153,6 +175,7 @@ class Life:
         self.frame = np.zeros(0)  # 뼈대: 지금까지 가장 컸던 몸의 살
         self.weak = np.zeros(0)  # 출산 후 약해진 정도 (1 → 0)
         self.bitten = np.zeros(0, dtype=bool)  # 지난 턴에 물렸나
+        self.meat = np.zeros(0)  # 최근에 먹은 남의 살 (에너지로. 턴마다 옅어진다)
         self.seeding = True  # 창세 보충이 켜져 있나
         self.seed_off_step = -1
         self.walk = np.zeros(0)  # 다음 칸까지 걸어온 만큼 (0~1)
@@ -187,6 +210,7 @@ class Life:
         self.frame = np.concatenate([self.frame, hp])
         self.weak = np.concatenate([self.weak, np.zeros(k)])
         self.bitten = np.concatenate([self.bitten, np.zeros(k, dtype=bool)])
+        self.meat = np.concatenate([self.meat, np.zeros(k)])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
@@ -224,6 +248,8 @@ class Life:
         genome[:, G_SWIM] = cfg.first_swim
         genome[:, G_SPEED] = 1.0
         genome[:, G_FOV] = cfg.first_fov
+        genome[:, G_NOSE] = 1.0
+        genome[:, G_SCENT] = 1.0
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
         self._append(cells % self.W, cells // self.W, np.full(k, cfg.init_energy), np.zeros(k, dtype=np.int64), genome, np.full(k, FLESH))
         self.hp0[-k:] = FLESH / 3.0
@@ -284,7 +310,26 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None]], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body)], axis=1).astype(np.float32)
+
+    def meat_smell(self, body=None) -> np.ndarray:
+        """살 냄새 (0~1): 최근에 먹은 남의 살이 제 통의 얼마만큼인가."""
+        body = self.body() if body is None else body
+        return np.clip(self.meat / (self.cfg.max_energy * np.maximum(body, 1e-9)), 0.0, 1.0)
+
+    def _smell(self, occ, body) -> np.ndarray:
+        """코: 향한 쪽을 기준으로 8방향마다 (냄새의 세기, 낯선 냄새, 살 냄새). 후각 지수를 곱하고 1에서 포화한다."""
+        n = self.n
+        o = occ[(self.y[:, None] + SMELL_OY[None, :]) % self.H, (self.x[:, None] + SMELL_OX[None, :]) % self.W]
+        i, c = np.nonzero(o >= 0)
+        j = o[i, c]
+        g = self.genome
+        w = g[j, G_SCENT].astype(np.float64) * body[j] ** (2.0 / 3.0) / SMELL_D2[c]  # 겉넓이 × 냄새 유전자, 거리의 제곱으로 옅어진다
+        far = np.clip(np.abs(g[i, G_MARK : G_MARK + N_MARK] - g[j, G_MARK : G_MARK + N_MARK]).mean(axis=1) / self.cfg.mark_far, 0.0, 1.0)
+        idx = i * 8 + (SMELL_DIR[c] - self.face[i]) % 8
+        nose = g[:, G_NOSE].astype(np.float64)[:, None]
+        out = [np.bincount(idx, weights=v, minlength=n * 8).reshape(n, 8) for v in (w, w * far, w * self.meat_smell(body)[j])]
+        return np.concatenate([np.tanh(nose * v) for v in out], axis=1)
 
     def _think(self, inp) -> np.ndarray:
         n, g = self.n, self.genome
@@ -318,7 +363,8 @@ class Life:
             body = self.body()
             swim = self.genome[:, G_SWIM].astype(np.float64)
             self.weak = np.maximum(self.weak - 1.0 / cfg.recov, 0.0)
-            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.weak_cost * self.weak)
+            self.meat *= cfg.meat_fade
+            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
             depth = self.depth()
             legs = cfg.wade_depth * body ** (1.0 / 3.0)  # 걸어서 건널 수 있는 깊이
             ground = np.maximum(p.elev, 0.0)
@@ -382,6 +428,7 @@ class Life:
                     np.add.at(hurt_bite, tg, tear)
                     got = tear * np.minimum(1.0, self.hp[tg] / hurt_bite[tg])  # 여럿이 물면 있는 살을 나눠 갖는다
                     self.energy[bi] += got * cfg.flesh_energy * cfg.meat_back
+                    self.meat[bi] += got * cfg.flesh_energy * cfg.meat_back
                     hurt_bite = np.minimum(hurt_bite, self.hp)
                     self.hp -= hurt_bite
                     st["bite_hits"] = len(bi)
@@ -428,6 +475,8 @@ class Life:
                         child[:, G_SIZE] = np.clip(self.genome[winners, G_SIZE] * np.exp(self.rng.standard_normal(k) * cfg.mut_size), 0.01, 100.0)
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
+                        child[:, G_NOSE] = np.clip(self.genome[winners, G_NOSE] * np.exp(self.rng.standard_normal(k) * cfg.mut_nose), 0.01, 3.0)
+                        child[:, G_SCENT] = np.clip(self.genome[winners, G_SCENT] * np.exp(self.rng.standard_normal(k) * cfg.mut_scent), 0.05, 3.0)
                         child[:, G_FOV] = np.clip(self.genome[winners, G_FOV] + self.rng.standard_normal(k) * cfg.mut_fov, cfg.fov_min, 360.0)
                         child[:, G_SWIM] = np.clip(self.genome[winners, G_SWIM] + self.rng.standard_normal(k) * cfg.mut_swim, 0.0, 1.0)
                         flesh = FLESH * child[:, G_SIZE] * child[:, G_BABY]  # 새끼의 몸은 어미의 살에서 나온다
@@ -478,7 +527,7 @@ class Life:
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
