@@ -32,6 +32,7 @@ public class WorldViewer : MonoBehaviour
     const int FileHead = 4 + 5 * 4;
     int creatureSize = 16;
     int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
+    int mindAt = 20;
     int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
     int MindSize { get { return nIn + 16 + nAct; } }   // 본 것 + 가운데 층 16 + 행동별 확률
     const int MaxMind = 140;
@@ -42,7 +43,7 @@ public class WorldViewer : MonoBehaviour
         public int n;
         public int[] id = new int[0];
         public float[] x = new float[0], y = new float[0], body = new float[0];
-        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0];
+        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0];
         public int[] gen = new int[0];
         public byte[] mind = new byte[0];
         public readonly Dictionary<int, int> index = new Dictionary<int, int>();
@@ -54,7 +55,7 @@ public class WorldViewer : MonoBehaviour
             int cap = Mathf.Max(count, id.Length * 2);
             id = new int[cap]; x = new float[cap]; y = new float[cap]; body = new float[cap];
             action = new byte[cap]; energy = new byte[cap]; gen = new int[cap];
-            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap];
+            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap];
             mind = new byte[cap * MaxMind];
         }
     }
@@ -101,6 +102,8 @@ public class WorldViewer : MonoBehaviour
         "걷기 (북)", "걷기 (북동)", "걷기 (동)", "걷기 (남동)", "걷기 (남)", "걷기 (남서)", "걷기 (서)", "걷기 (북서)",
         "입에 넣기", "쉬기", "번식", "물기"
     };
+    static readonly string[] ActionNames8 = { "앞으로 걷기", "왼쪽으로 돌기", "오른쪽으로 돌기", "입에 넣기", "쉬기", "번식", "물기" };
+    static readonly int[] FaceX = { 0, 1, 1, 1, 0, -1, -1, -1 }, FaceY = { -1, -1, 0, 1, 1, 1, 0, -1 };
 
     void Start()
     {
@@ -180,10 +183,11 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 7) throw new Exception("모르는 형식 버전: " + version);
-            nIn = version >= 6 ? 103 : 102;
-            nAct = version >= 7 ? 12 : 11;
-            creatureSize = version >= 5 ? 20 + MindSize : version >= 4 ? 20 : 16;
+            if (version < 2 || version > 8) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 8 ? 106 : version >= 6 ? 103 : 102;
+            nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
+            mindAt = version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
+            creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
             frameHead = version == 2 ? 12 : 16;
             width = BitConverter.ToInt32(head, 8);
             height = BitConverter.ToInt32(head, 12);
@@ -304,7 +308,8 @@ public class WorldViewer : MonoBehaviour
             c.gen[i] = BitConverter.ToUInt16(raw, o + 14);
             if (creatureSize >= 20) { c.wet[i] = raw[o + 16]; c.swim[i] = raw[o + 17]; c.water[i] = raw[o + 18]; c.speed[i] = raw[o + 19]; }
             else { c.wet[i] = 255; c.swim[i] = 0; c.water[i] = 0; c.speed[i] = 0; }
-            if (creatureSize >= 20 + MindSize) Buffer.BlockCopy(raw, o + 20, c.mind, i * MindSize, MindSize);
+            if (version >= 8) { c.face[i] = raw[o + 20]; c.fov[i] = raw[o + 21]; } else { c.face[i] = 255; c.fov[i] = 0; }
+            if (version >= 5) Buffer.BlockCopy(raw, o + mindAt, c.mind, i * MindSize, MindSize);
             c.index[c.id[i]] = i;
         }
     }
@@ -395,6 +400,19 @@ public class WorldViewer : MonoBehaviour
     void DrawCreatures(float side, float frac)
     {
         float cellPx = side * zoom / width;
+        if (version >= 8 && now.index.TryGetValue(selectedId, out int si))
+        {
+            // 따라가는 주민의 눈이 보는 칸 (노란 네모)
+            Vector2 c0 = Where(si, frac);
+            for (int k = 0; k < 25; k++)
+            {
+                Vector2 o = EyeOffset(now.face[si], now.fov[si], k);
+                Vector2 q = ToScreen(new Vector2(c0.x + o.x, c0.y + o.y), side);
+                float s = Mathf.Max(2f, cellPx);
+                GUI.color = new Color(1f, 0.95f, 0.2f, 0.28f);
+                GUI.DrawTexture(new Rect(q.x - s / 2f, q.y - s / 2f, s, s), white);
+            }
+        }
         for (int i = 0; i < now.n; i++)
         {
             Vector2 p = ToScreen(Where(i, frac), side);
@@ -417,6 +435,14 @@ public class WorldViewer : MonoBehaviour
                 GUI.DrawTexture(new Rect(r.x - edge, r.y - edge, r.width + 2f * edge, r.height + 2f * edge), disc);
                 GUI.color = EnergyColor(now.energy[i]);
                 GUI.DrawTexture(r, disc);
+                if (now.face[i] < 8)
+                {
+                    // 코: 향한 쪽에 흰 점
+                    float fx = FaceX[now.face[i]], fy = FaceY[now.face[i]];
+                    float fl = Mathf.Sqrt(fx * fx + fy * fy), ns = Mathf.Max(3f, size * 0.38f);
+                    GUI.color = Color.white;
+                    GUI.DrawTexture(new Rect(p.x + fx / fl * size * 0.42f - ns / 2f, p.y + fy / fl * size * 0.42f - ns / 2f, ns, ns), disc);
+                }
             }
             else
             {
@@ -428,6 +454,80 @@ public class WorldViewer : MonoBehaviour
     }
 
     void Fill(Rect r, Color c) { GUI.color = c; GUI.DrawTexture(r, white); }
+
+    // 눈의 k번째 자리(가까이~멀리 5 × 왼쪽~오른쪽 5)가 보는 칸. 코어(nuri/life.py의 eye_cells)와 같은 셈.
+    static Vector2 EyeOffset(int face, int fovByte, int k)
+    {
+        float fov = fovByte / 255f * 360f * Mathf.Deg2Rad;
+        float reach = Mathf.Max(1f, Mathf.Sqrt(2f * 25f / Mathf.Max(fov, 0.01f)));
+        float ang = face * Mathf.PI / 4f + fov * ((k % 5 + 0.5f) / 5f - 0.5f);
+        float dist = 1f + (reach - 1f) * (k / 5) / 4f;
+        return new Vector2(Mathf.Round(dist * Mathf.Sin(ang)), Mathf.Round(-dist * Mathf.Cos(ang)));
+    }
+
+    void Bar(float x, float y, float w, string name, float v, bool chosen, Color col, bool pct)
+    {
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x, y - 3f, 78f, 22f), name);
+        if (chosen) Fill(new Rect(x + 76f, y - 2f, w + 4f, 16f), Color.yellow);
+        Fill(new Rect(x + 78f, y, w, 12f), new Color(0.16f, 0.16f, 0.17f));
+        Fill(new Rect(x + 78f, y, w * Mathf.Clamp01(v), 12f), col);
+        GUI.color = Color.white;
+        if (pct) GUI.Label(new Rect(x + 82f + w, y - 3f, 44f, 22f), string.Format("{0:0}%", v * 100f));
+    }
+
+    // v8의 뇌: 앞쪽 부채꼴을 보는 눈
+    void DrawBrain8(int i, float side)
+    {
+        int b = i * MindSize;
+        float x0 = 8f, y0 = side - 318f;
+        Fill(new Rect(x0, y0, 410f, 310f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), string.Format("움직이기 전에 눈으로 본 것  (아래 = 바로 앞, 위 = 먼 곳)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
+        var dark = new Color(0.16f, 0.16f, 0.17f);
+        string[] names = { "식물", "다른 주민", "높낮이", "물" };
+        for (int g = 0; g < 4; g++)
+        {
+            float gx = x0 + 10f + g * 100f, gy = y0 + 50f;
+            GUI.color = Color.white;
+            GUI.Label(new Rect(gx, y0 + 27f, 98f, 22f), names[g]);
+            for (int k = 0; k < 25; k++)
+            {
+                float v = (sbyte)now.mind[b + g * 25 + k] / 127f * (g == 1 ? 2f : 1f);
+                Color c;
+                if (g == 0) c = Color.Lerp(dark, new Color(0.25f, 0.85f, 0.25f), v);
+                else if (g == 1) c = v <= 0f ? dark : Color.Lerp(new Color(0.5f, 0.2f, 0.4f), new Color(1f, 0.55f, 0.95f), Mathf.Clamp01(v));
+                else if (g == 2) c = v >= 0f ? Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(1f, 0.55f, 0.15f), v) : Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(0.15f, 0.3f, 0.5f), -v);
+                else c = Color.Lerp(dark, new Color(0.25f, 0.6f, 1f), v);
+                Fill(new Rect(gx + (k % 5) * 17f, gy + (4 - k / 5) * 17f, 16f, 16f), c);
+            }
+        }
+        string[] me = { "발밑 식물", "발밑 물", "에너지", "몸 크기", "물기", "살집" };
+        Color[] mc = { new Color(0.25f, 0.85f, 0.25f), new Color(0.25f, 0.6f, 1f), Color.white, Color.white, Color.white, Color.white };
+        for (int k = 0; k < 6; k++)
+        {
+            float v = Mathf.Clamp01((sbyte)now.mind[b + 100 + k] / 127f);
+            Bar(x0 + 10f + (k % 3) * 134f, y0 + 144f + (k / 3) * 19f, 44f, me[k], v, false, k == 5 && v < 0.25f ? new Color(1f, 0.35f, 0.3f) : mc[k], false);
+        }
+        float hy = y0 + 184f;
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x0 + 10f, hy, 80f, 22f), "가운데 층");
+        for (int k = 0; k < 16; k++)
+        {
+            float v = (sbyte)now.mind[b + nIn + k] / 127f;
+            Fill(new Rect(x0 + 92f + k * 19f, hy + 3f, 17f, 17f), v >= 0f ? Color.Lerp(dark, new Color(0.75f, 0.55f, 1f), v) : Color.Lerp(dark, new Color(0.2f, 0.8f, 0.7f), -v));
+        }
+        // 고르는 것. 노란 테두리 = 실제로 고른 것.
+        int chosen = now.action[i];
+        int[] order = { 0, 1, 2, 4, 3, 6, 5 };   // 왼쪽 줄: 걷기·돌기·쉬기, 오른쪽 줄: 입에 넣기·물기·번식
+        for (int k = 0; k < 7; k++)
+        {
+            int a = order[k];
+            float p = now.mind[b + nIn + 16 + a] / 255f;
+            Bar(x0 + 10f + (k / 4) * 204f, y0 + 214f + (k % 4) * 22f, 70f, ActionNames8[a], p, chosen == a, new Color(1f, 0.6f, 0.3f), true);
+        }
+        GUI.color = Color.white;
+    }
 
     // 따라가는 주민의 뇌: 이번 턴에 본 것 → 가운데 층 → 행동마다의 확률
     void DrawBrain(int i, float side)
@@ -610,7 +710,7 @@ public class WorldViewer : MonoBehaviour
         // 화면 밖으로 나가는 주민은 잘라 낸다. (묶음은 모든 이벤트에서 똑같이 열고 닫아야 다른 칸의 입력이 꼬이지 않는다)
         GUI.BeginGroup(mainRect);
         if (ready && ev.type == EventType.Repaint && showCreatures && now.n > 0) DrawCreatures(side, frac);
-        if (ready && ev.type == EventType.Repaint && version >= 5 && selIndex >= 0) DrawBrain(selIndex, side);
+        if (ready && ev.type == EventType.Repaint && version >= 5 && selIndex >= 0) { if (version >= 8) DrawBrain8(selIndex, side); else DrawBrain(selIndex, side); }
         GUI.EndGroup();
 
         // ---- 패널
@@ -679,7 +779,7 @@ public class WorldViewer : MonoBehaviour
             if (version >= 3)
             {
                 showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기 (밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림)");
-                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다");
+                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다\n흰 점 = 향한 쪽, 노란 네모 = 따라가는 주민의 눈이 보는 칸");
             }
             GUILayout.Space(10);
             GUILayout.Label(string.Format("확대 {0:0.0}배  (휠 = 확대·축소, 드래그 = 이동)", zoom));
@@ -693,7 +793,7 @@ public class WorldViewer : MonoBehaviour
             if (selIndex >= 0)
             {
                 int a = now.action[selIndex];
-                string act = a == 255 ? "방금 태어남" : (a < ActionNames.Length ? ActionNames[a] : "?");
+                string act = a == 255 ? "방금 태어남" : version >= 8 ? (a < 7 ? ActionNames8[a] : "?") : (a < ActionNames.Length ? ActionNames[a] : "?");
                 GUILayout.Label("따라가는 주민  #" + now.id[selIndex]);
                 if (version >= 5) GUILayout.Label("뇌 화면은 지도 왼쪽 아래에 있다");
                 else GUILayout.Label("이 기록에는 뇌 정보가 없다 (v5부터).\n목록에서 life/seed1 을 열 것");
@@ -709,6 +809,7 @@ public class WorldViewer : MonoBehaviour
                         float stride = Mathf.Min(1f, sp * Mathf.Pow(Mathf.Max(now.body[selIndex], 0.0001f), 1f / 3f));
                         GUILayout.Label(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
                     }
+                    if (version >= 8) GUILayout.Label(string.Format("시야각 {0:0}도  (볼 수 있는 거리 {1:0.0}칸)", now.fov[selIndex] / 255f * 360f, Mathf.Sqrt(50f / Mathf.Max(now.fov[selIndex] / 255f * 2f * Mathf.PI, 0.01f))));
                     int wq = now.water[selIndex] & 3;
                     if ((now.water[selIndex] & 4) != 0) GUILayout.Label("방금 물렸다!");
                     GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));

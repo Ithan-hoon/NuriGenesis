@@ -44,18 +44,9 @@ saved = out / f"planet_{a.size}_y{a.plant_years}.pkl"
 resumed = None
 if a.resume:
     w, resumed = pickle.loads(Path(a.resume).read_bytes())
-    # 저장한 뒤에 뇌의 모양이 바뀌었으면 옮겨 준다: 행동 11개 → 12개(물기). 새 행동의 연결은 무작위로 채운다.
     g, k = resumed.genome, len(resumed.genome)
     if g.shape[1] != life_mod.N_PARAMS:
-        b = life_mod.N_IN * life_mod.N_HID + life_mod.N_HID
-        c = b + life_mod.N_HID * 11
-        d = c + 11
-        assert g.shape[1] == d + 4, "저장한 주민의 뇌 모양을 옮길 수 없다"
-        r = np.random.default_rng(a.seed)
-        s = resumed.cfg.init_weight_sigma
-        w2 = np.concatenate([g[:, b:c].reshape(k, 11, life_mod.N_HID), r.standard_normal((k, 1, life_mod.N_HID)) * s], axis=1).reshape(k, -1)
-        resumed.genome = np.concatenate([g[:, :b], w2, g[:, c:d], r.standard_normal((k, 1)) * s, g[:, d:]], axis=1).astype(np.float32)
-        print("저장한 주민의 뇌를 새 모양으로 옮김 (물기 행동 추가)", flush=True)
+        raise SystemExit("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (눈과 행동이 바뀌었다). 이어 돌릴 수 없으니 새로 시작해야 한다.")
     resumed.last_mind = np.zeros((k, life_mod.N_MIND), dtype=np.uint8)
     if not hasattr(resumed, "bitten"):
         resumed.bitten = np.zeros(k, dtype=bool)
@@ -104,7 +95,7 @@ for step in range(1, a.years * year + 1):
         print(f"  섬으로 옮김: {life.settle(island, a.settlers, land & ~island)}마리", flush=True)
     if step % half == 0:
         n = max(acc["pop_sum"], 1)
-        moves = sum(acc[k] for k in acc if k.startswith("move_"))
+        moves = acc["forward"]
         row = {
             "year": step / year,
             "pop": st["pop"],
@@ -133,6 +124,8 @@ for step in range(1, a.years * year + 1):
             "mean_gen": st["mean_gen"],
             "max_gen": st["max_gen"],
             "move_share": moves / n,
+            "turn_share": (acc["turn_left"] + acc["turn_right"]) / n,
+            "fov_gene": float(life.genome[:, life_mod.G_FOV].mean()) if life.n else 0.0,
             "mouth_share": acc["mouth"] / n,
             "rest_share": acc["rest"] / n,
             "repro_share": acc["reproduce"] / n,
@@ -156,6 +149,7 @@ for step in range(1, a.years * year + 1):
             f"우거진 땅 {row['green_land']:.0%} 양분 {row['nutr']:.2f} 위도 {row['lat_min']:+.2f}~{row['lat_max']:+.2f} ({time.time() - t0:.0f}초)",
             flush=True,
         )
+        print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도", flush=True)
         print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
         if island.any():
             on = island[life.y, life.x]

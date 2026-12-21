@@ -20,6 +20,9 @@
 - 창세 보충: 주민 수가 하한의 두 배를 넘으면 꺼지고 다시 켜지지 않는다.
 - 물기: 무는 행동을 고르면 옆 8칸에 있는 주민 가운데 하나(무작위)를 문다. 누구든 물 수 있다. 뜯어낸 살이 곧 먹이다.
   뜯는 양은 무는 쪽의 몸에 비례한다. 물린 쪽은 살이 줄고, 뼈대의 60% 밑이 되면 죽는다. 주검은 남지 않는다.
+- 앞뒤: 몸에는 향한 쪽이 있다 (8방향). 걷기는 앞으로만 가고, 돌려면 왼쪽·오른쪽으로 한 칸(45도)씩 돈다. 무는 것은 바로 앞 칸의 주민이다.
+- 눈: 앞쪽 부채꼴만 본다. 부채꼴의 각도(시야각)는 유전자다. 눈이 보는 넓이는 같아서, 좁게 보면 멀리 보고 넓게 보면 가까이 본다.
+  눈에는 가로 5 × 세로 5 = 25개의 자리가 있고, 자리마다 부채꼴 안의 한 칸을 본다 (가로 = 왼쪽~오른쪽, 세로 = 가까이~멀리).
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -33,25 +36,30 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from nuri.core import A_MOUTH, A_REPRO, A_REST, DIAGONAL, DIRS, OTHERS_COLS, OX, OY
-from nuri.core import ACTION_NAMES as _CORE_NAMES
+from nuri.core import DIAGONAL, DIRS
 
-A_BITE = 11  # 옆 칸의 주민을 물기
-N_ACTIONS = 12
-ACTION_NAMES = [*_CORE_NAMES, "bite"]
+A_FWD, A_LEFT, A_RIGHT, A_MOUTH, A_REST, A_REPRO, A_BITE = range(7)  # 앞으로, 왼쪽으로 돌기, 오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기
+N_ACTIONS = 7
+ACTION_NAMES = ["forward", "turn_left", "turn_right", "mouth", "rest", "reproduce", "bite"]
 
-N_IN = 25 + 24 + 25 + 25 + 4  # 식물 25 + 다른 주민 24(몸 크기) + 높낮이 25 + 물 깊이 25 + 자기 에너지·몸 크기·물기·살집
+N_RING, N_SECT = 5, 5  # 눈의 자리: 가까이~멀리 5 × 왼쪽~오른쪽 5
+N_EYE = N_RING * N_SECT
+SECT = (np.arange(N_SECT) + 0.5) / N_SECT - 0.5  # 부채꼴 안에서의 자리 (-0.4 ~ +0.4)
+RING = np.arange(N_RING) / (N_RING - 1.0)  # 0 = 바로 앞 칸, 1 = 볼 수 있는 가장 먼 곳
+FACE_ANG = np.arange(8) * np.pi / 4.0  # 향한 쪽의 각도 (북쪽이 0, 시계 방향)
+N_IN = 4 * N_EYE + 2 + 4  # 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집
 N_HID = 16
 N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_ACTIONS + N_ACTIONS
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
 G_BABY = N_BRAIN + 1  # 태어날 때의 크기 (다 자란 크기에 대한 비율)
 G_SWIM = N_BRAIN + 2  # 헤엄 능력 (0~1)
 G_SPEED = N_BRAIN + 3  # 걷는 빠르기 (1 = 기준)
-N_PARAMS = N_BRAIN + 4
+G_FOV = N_BRAIN + 4  # 시야각 (도)
+N_PARAMS = N_BRAIN + 5
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
-MIND_SCALE[25:49] = 2.0  # 다른 주민의 몸 크기
-MIND_SCALE[100] = 2.0  # 자기 몸 크기
+MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
+MIND_SCALE[4 * N_EYE + 3] = 2.0  # 자기 몸 크기
 FLESH = 30.0  # 크기 1인 몸의 살
 
 
@@ -100,6 +108,12 @@ class LifeConfig:
     bite_flesh: float = 0.3  # 한 번 물어 뜯는 살 (무는 쪽 살에 대한 비율)
     meat_back: float = 0.8  # 뜯은 살이 에너지로 바뀌는 비율 (그 살을 만드는 데 든 에너지에 대해)
     cost_bite: float = 0.3  # 무는 데 드는 힘 (몸 크기 1 기준)
+    # 앞뒤와 눈 (수치는 잠정)
+    eye_area: float = 25.0  # 눈이 보는 부채꼴의 넓이 (칸). 시야각이 어떻든 같다
+    first_fov: float = 180.0  # 창세 주민의 시야각 (도)
+    fov_min: float = 30.0
+    mut_fov: float = 5.0  # 시야각의 변이 (도)
+    cost_turn: float = 0.05  # 도는 데 드는 힘 (몸 크기 1 기준)
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
@@ -137,6 +151,7 @@ class Life:
         self.seeding = True  # 창세 보충이 켜져 있나
         self.seed_off_step = -1
         self.walk = np.zeros(0)  # 다음 칸까지 걸어온 만큼 (0~1)
+        self.face = np.zeros(0, dtype=np.int64)  # 향한 쪽 (0 = 북, 시계 방향으로 8방향)
         self.age = np.zeros(0, dtype=np.int64)
         self.gen = np.zeros(0, dtype=np.int64)
         self.genome = np.zeros((0, N_PARAMS), dtype=np.float32)
@@ -168,6 +183,7 @@ class Life:
         self.weak = np.concatenate([self.weak, np.zeros(k)])
         self.bitten = np.concatenate([self.bitten, np.zeros(k, dtype=bool)])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
+        self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
         self.gen = np.concatenate([self.gen, gen])
         self.genome = np.concatenate([self.genome, genome])
@@ -202,6 +218,7 @@ class Life:
         genome[:, G_BABY] = 1.0 / 3.0
         genome[:, G_SWIM] = cfg.first_swim
         genome[:, G_SPEED] = 1.0
+        genome[:, G_FOV] = cfg.first_fov
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
         self._append(cells % self.W, cells // self.W, np.full(k, cfg.init_energy), np.zeros(k, dtype=np.int64), genome, np.full(k, FLESH))
         self.hp0[-k:] = FLESH / 3.0
@@ -225,22 +242,33 @@ class Life:
         """새끼를 낳아 놓을 수 없는 칸: 바다, 깊은 물."""
         return ~self.p.land | (self.p.water > self.cfg.deep)
 
+    def eye_cells(self):
+        """눈의 자리마다 보는 칸. (n, 25)짜리 x, y와 '제 자리를 본다'는 표시."""
+        fov = np.radians(self.genome[:, G_FOV].astype(np.float64))
+        reach = np.maximum(np.sqrt(2.0 * self.cfg.eye_area / fov), 1.0)  # 부채꼴의 넓이가 같도록: 좁게 보면 멀리
+        ang = FACE_ANG[self.face][:, None] + fov[:, None] * SECT[None, :]
+        dist = 1.0 + (reach[:, None] - 1.0) * RING[None, :]
+        ox = np.rint(dist[:, :, None] * np.sin(ang)[:, None, :]).astype(np.int64).reshape(self.n, N_EYE)
+        oy = np.rint(-dist[:, :, None] * np.cos(ang)[:, None, :]).astype(np.int64).reshape(self.n, N_EYE)
+        return (self.x[:, None] + ox) % self.W, (self.y[:, None] + oy) % self.H, (ox == 0) & (oy == 0)
+
     def _sense(self, occ) -> np.ndarray:
         cfg, p = self.cfg, self.p
-        xs = (self.x[:, None] + OX) % self.W
-        ys = (self.y[:, None] + OY) % self.H
+        xs, ys, own = self.eye_cells()
         plant = p.plant[ys, xs]
-        o = occ[ys, xs][:, OTHERS_COLS]
-        others = np.where(o >= 0, self.body()[np.maximum(o, 0)], 0.0)
-        # 높낮이: 내 자리보다 얼마나 높은가 (절벽 높이를 1로). 못 가는 칸은 1.
+        o = occ[ys, xs]
         body = self.body()
+        others = np.where((o >= 0) & ~own, body[np.maximum(o, 0)], 0.0)
+        # 높낮이: 내 자리보다 얼마나 높은가 (절벽 높이를 1로).
         ground = np.maximum(p.elev, 0.0)
         cliff = cfg.cliff * body ** (-1.0 / 3.0)  # 작은 몸은 더 높은 턱도 오른다
         rise = np.clip((ground[ys, xs] - ground[self.y, self.x][:, None]) * p.scale / cliff[:, None], -1.0, 1.0)
-        water = np.clip(self.depth()[ys, xs] / 2.0, 0.0, 1.0)
+        depth = self.depth()
+        water = np.clip(depth[ys, xs] / 2.0, 0.0, 1.0)
+        foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, me, body[:, None], self.wet[:, None], lean[:, None]], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None]], axis=1).astype(np.float32)
 
     def _think(self, inp) -> np.ndarray:
         n, g = self.n, self.genome
@@ -281,9 +309,12 @@ class Life:
 
             # 걷기: 오르막은 힘이 더 든다. 절벽과 남이 있는 칸으로는 못 간다 (힘은 든다).
             # 물: 다리가 닿는 깊이까지는 걷고(힘 두 배), 그보다 깊으면 헤엄친다 (헤엄 능력이 낮을수록 힘이 많이 든다).
-            movers = np.flatnonzero(action < 8)
+            turn = (action == A_RIGHT).astype(np.int64) - (action == A_LEFT)
+            self.face = (self.face + turn) % 8
+            self.energy -= cfg.cost_turn * body * (turn != 0)
+            movers = np.flatnonzero(action == A_FWD)  # 걷기는 앞으로만
             if len(movers):
-                d = action[movers]
+                d = self.face[movers]
                 tx = (self.x[movers] + DIRS[d, 0]) % W
                 ty = (self.y[movers] + DIRS[d, 1]) % H
                 dh = (ground[ty, tx] - ground[self.y[movers], self.x[movers]]) * p.scale
@@ -320,15 +351,14 @@ class Life:
                 self.wet[eaters] = np.minimum(1.0, self.wet[eaters] + amt * cfg.plant_water)
                 st["ate"] = float(amt.sum())
                 st["mouth_hit"] = int((amt > 0.01).sum())
-            # 물기: 옆 칸의 주민 하나를 문다. 뜯어낸 살이 곧 먹이다.
+            # 물기: 바로 앞 칸의 주민을 문다. 뜯어낸 살이 곧 먹이다.
             hurt_bite = np.zeros(self.n)
             biters = np.flatnonzero(action == A_BITE)
             if len(biters):
                 self.energy[biters] -= cfg.cost_bite * body[biters]
                 occ2 = self._occupancy()
-                nb = occ2[(self.y[biters][:, None] + DIRS[:, 1]) % H, (self.x[biters][:, None] + DIRS[:, 0]) % W]
-                j = np.argmin(self.rng.random(nb.shape) + (nb < 0) * 10.0, axis=1)  # 옆에 있는 주민 가운데 무작위로 하나
-                target = nb[np.arange(len(biters)), j]
+                f = self.face[biters]
+                target = occ2[(self.y[biters] + DIRS[f, 1]) % H, (self.x[biters] + DIRS[f, 0]) % W]
                 hit = target >= 0
                 bi, tg = biters[hit], target[hit]
                 if len(bi):
@@ -382,6 +412,7 @@ class Life:
                         child[:, G_SIZE] = np.clip(self.genome[winners, G_SIZE] * np.exp(self.rng.standard_normal(k) * cfg.mut_size), 0.01, 100.0)
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
+                        child[:, G_FOV] = np.clip(self.genome[winners, G_FOV] + self.rng.standard_normal(k) * cfg.mut_fov, cfg.fov_min, 360.0)
                         child[:, G_SWIM] = np.clip(self.genome[winners, G_SWIM] + self.rng.standard_normal(k) * cfg.mut_swim, 0.0, 1.0)
                         flesh = FLESH * child[:, G_SIZE] * child[:, G_BABY]  # 새끼의 몸은 어미의 살에서 나온다
                         can = self.hp[winners] - flesh >= cfg.lean_die * self.frame[winners]  # 낳고 남는 몸이 죽는 선 위여야 한다
@@ -431,7 +462,7 @@ class Life:
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "walk", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
