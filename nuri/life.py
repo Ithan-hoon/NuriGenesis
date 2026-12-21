@@ -36,6 +36,10 @@ G_BABY = N_BRAIN + 1  # 태어날 때의 크기 (다 자란 크기에 대한 비
 G_SWIM = N_BRAIN + 2  # 헤엄 능력 (0~1)
 G_SPEED = N_BRAIN + 3  # 걷는 빠르기 (1 = 기준)
 N_PARAMS = N_BRAIN + 4
+N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
+MIND_SCALE = np.ones(N_IN)
+MIND_SCALE[25:49] = 2.0  # 다른 주민의 몸 크기
+MIND_SCALE[N_IN - 2] = 2.0  # 자기 몸 크기
 FLESH = 30.0  # 크기 1인 몸의 살
 
 
@@ -108,6 +112,7 @@ class Life:
         self.gen = np.zeros(0, dtype=np.int64)
         self.genome = np.zeros((0, N_PARAMS), dtype=np.float32)
         self.last_action = np.zeros(0, dtype=np.uint8)
+        self.last_mind = np.zeros((0, N_MIND), dtype=np.uint8)
         self._spawn_random(cfg.init_pop)
 
     @property
@@ -135,6 +140,7 @@ class Life:
         self.gen = np.concatenate([self.gen, gen])
         self.genome = np.concatenate([self.genome, genome])
         self.last_action = np.concatenate([self.last_action, np.full(k, 255, dtype=np.uint8)])
+        self.last_mind = np.concatenate([self.last_mind, np.zeros((k, N_MIND), dtype=np.uint8)])
 
     def settle(self, where: np.ndarray, k: int, source: np.ndarray) -> int:
         """source 위에 사는 주민 가운데 k마리를 골라 where의 빈 칸으로 옮긴다 (섬으로 이주)."""
@@ -209,6 +215,14 @@ class Life:
         c = b + N_HID * N_ACTIONS
         h = np.tanh(np.matmul(g[:, :a].reshape(n, N_HID, N_IN), inp[:, :, None])[:, :, 0] + g[:, a:b])
         logits = np.matmul(g[:, b:c].reshape(n, N_ACTIONS, N_HID), h[:, :, None])[:, :, 0] + g[:, c:N_BRAIN]
+        # 뷰어용: 이번 턴에 본 것, 가운데 층의 값, 행동마다의 확률 (계산에는 쓰지 않는다)
+        pr = np.exp(logits - logits.max(axis=1, keepdims=True))
+        pr /= pr.sum(axis=1, keepdims=True)
+        m = np.empty((n, N_MIND), dtype=np.uint8)
+        m[:, :N_IN] = np.round(np.clip(inp / MIND_SCALE, -1.0, 1.0) * 127).astype(np.int8).view(np.uint8)
+        m[:, N_IN : N_IN + N_HID] = np.round(h * 127).astype(np.int8).view(np.uint8)
+        m[:, N_IN + N_HID :] = np.round(pr * 255)
+        self.last_mind = m
         return np.argmax(logits + self.rng.gumbel(size=logits.shape), axis=1)
 
     def step(self) -> dict:
@@ -356,7 +370,7 @@ class Life:
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "walk", "age", "gen", "genome", "last_action"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "walk", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
