@@ -33,6 +33,7 @@
   띠보다 추우면 몸을 데우느라 유지비가 늘고, 더우면 물기가 빨리 마른다. 띠에서 10도 넘게 벗어나면 살이 깎인다.
   물속에서는 몸의 열이 빨리 빠져서 8도 더 춥게 느낀다 (더울 때는 시원하고, 추울 때는 더 춥다).
   주민은 지금 제 몸이 추운지 더운지만 느낀다 (입력 1개). 다른 곳의 기온은 모른다.
+- 해초: 얕은 바다에는 해초가 자란다 (nuri/planet.py). 주민에게는 그냥 발밑의 식물이다. 바다는 깊어서 헤엄쳐야 닿는다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -244,7 +245,7 @@ class Life:
     def settle(self, where: np.ndarray, k: int, source: np.ndarray) -> int:
         """source 위에 사는 주민 가운데 k마리를 골라 where의 빈 칸으로 옮긴다 (섬으로 이주)."""
         occ = self._occupancy()
-        free = np.flatnonzero(where.ravel() & (occ.ravel() < 0) & (self.p.plant.ravel() > 0.2) & (self.p.water.ravel() < self.cfg.wade))
+        free = np.flatnonzero(where.ravel() & self.p.land.ravel() & (occ.ravel() < 0) & (self.p.plant.ravel() > 0.2) & (self.p.water.ravel() < self.cfg.wade))
         who = np.flatnonzero(source[self.y, self.x])
         k = min(k, len(free), len(who))
         if k <= 0:
@@ -259,7 +260,7 @@ class Life:
         cfg = self.cfg
         occ = self._occupancy()
         main = ~getattr(self.p, "island", np.zeros_like(self.p.land)).ravel()  # 창세 주민은 본토에만
-        free = np.flatnonzero(main & (occ.ravel() < 0) & (self.p.plant.ravel() > 0.2) & (self.p.water.ravel() < cfg.wade))
+        free = np.flatnonzero(main & self.p.land.ravel() & (occ.ravel() < 0) & (self.p.plant.ravel() > 0.2) & (self.p.water.ravel() < cfg.wade))
         k = min(k, len(free))
         if k <= 0:
             return 0

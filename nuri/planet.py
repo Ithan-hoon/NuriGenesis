@@ -58,7 +58,11 @@ class PlanetConfig:
     mut_width: float = 0.25  # 견디는 폭 (도)
     mut_thirst: float = 0.02  # 물 욕심
     mut_dorm: float = 0.03  # 씨 버티기
-    first_plant: tuple = (22.0, 9.0, 0.5, 0.2)  # 첫 식물: 22도를 좋아하고, 폭 9도, 물 욕심 중간, 씨는 조금 남김
+    first_plant: tuple = (22.0, 9.0, 0.5, 0.2, 0.0)  # 첫 식물: 22도를 좋아하고, 폭 9도, 물 욕심 중간, 씨는 조금 남김, 땅에서 산다
+    first_weed: tuple = (22.0, 9.0, 0.5, 0.2, 1.0)  # 첫 해초: 같은 식물인데 물에서 산다
+    weed_depth: float = 0.15  # 해초가 자랄 수 있는 바다의 깊이 (바다의 가장 깊은 곳이 1). 얕을수록 빛이 많다
+    sea_nutr: float = 0.5  # 얕은 바다의 양분 (바닷물이 실어 와서 늘 이만큼)
+    mut_aqua: float = 0.03  # 물살이 유전자의 변이
     width_cost: float = 0.5  # 견디는 폭이 넓을수록 덜 자라는 정도
     plant_drink: float = 0.0012  # 다 자란 물 욕심 1짜리 식물이 스텝당 흙에서 빨아들이는 물기
     dorm_cost: float = 0.4  # 씨에 다 쏟으면 자라는 힘이 이만큼 준다
@@ -172,7 +176,10 @@ class Planet:
         self.snow = np.zeros((H, W))
         self.soil = np.where(land, 0.3, 0.0)  # 흙의 물기
         self.plant = np.zeros((H, W))  # 식물의 양 (0~1). 처음엔 아무것도 없다
-        self.gene = np.zeros((H, W, 4))  # 칸마다 그 자리 식물의 유전자
+        self.gene = np.zeros((H, W, 5))  # 칸마다 그 자리 식물의 유전자 (좋아하는 기온, 견디는 폭, 물 욕심, 씨, 물살이)
+        self.shallow = ~land & (self.elev > -cfg.weed_depth)  # 해초가 자랄 수 있는 얕은 바다
+        self.grow = land | self.shallow  # 식물이 자랄 수 있는 곳
+        self.light = np.where(self.shallow, 1.0 + self.elev / cfg.weed_depth, 1.0)  # 물속의 빛 (얕을수록 1에 가깝다)
         self.seed = np.zeros((H, W))  # 땅속에서 버티는 씨 (그 칸 식물의 것)
         self.nutr = np.where(land, cfg.nutr_start, 0.0)  # 흙의 양분
         self.temp = np.zeros((H, W))
@@ -320,12 +327,14 @@ class Planet:
     def vigor(self, gene, T=None, soil=None):
         """이 유전자가 이 기온과 물기에서 자라는 힘 (0~1.5쯤)."""
         T = self.temp if T is None else T
-        soil = self.soil if soil is None else soil
+        soil = np.where(self.shallow, 1.0, self.soil if soil is None else soil)  # 바다에서는 물이 모자랄 일이 없다
         topt, wid, th = gene[..., 0], np.maximum(gene[..., 1], 1.0), gene[..., 2]
         f_t = np.exp(-(((T - topt) / wid) ** 2)) * (9.0 / wid) ** self.cfg.width_cost
         f_m = np.clip((soil - self._need(th)) / 0.25, 0.0, 1.0)
-        f_n = np.clip((self.nutr - (0.05 + 0.45 * th)) / 0.2, 0.0, 1.0)  # 빨리 자라는 식물일수록 기름진 흙이 필요하다
-        return f_t * f_m * f_n * (0.45 + 1.1 * th) * (1.0 - self.cfg.dorm_cost * gene[..., 3])
+        f_n = np.clip((np.where(self.shallow, self.cfg.sea_nutr, self.nutr) - (0.05 + 0.45 * th)) / 0.2, 0.0, 1.0)  # 빨리 자라는 식물일수록 기름진 흙이 필요하다
+        aqua = np.clip(gene[..., 4], 0.0, 1.0)  # 물살이: 0 = 땅의 식물, 1 = 해초. 어중간하면 어디서도 잘 못 자란다
+        f_w = np.where(self.shallow, aqua * self.light, 1.0 - aqua)
+        return f_w * f_t * f_m * f_n * (0.45 + 1.1 * th) * (1.0 - self.cfg.dorm_cost * gene[..., 3])
 
     def sow(self, n: int = 2) -> tuple[int, int]:
         """첫 식물을 한 곳에 심는다 (그 식물이 가장 잘 자랄 자리)."""
@@ -341,6 +350,16 @@ class Planet:
                     if self.land[yy, xx]:
                         self.plant[yy, xx] = 0.3
                         self.gene[yy, xx] = self.cfg.first_plant
+        # 첫 해초도 한 곳에 (얕은 바다 가운데 가장 잘 자랄 자리)
+        gw = np.broadcast_to(np.array(self.cfg.first_weed), self.gene.shape)
+        v = np.where(self.shallow, self.vigor(gw), -1.0)
+        wy, wx = np.unravel_index(np.argmax(v), v.shape)
+        for dy in range(-n, n + 1):
+            for dx in range(-n, n + 1):
+                yy, xx = (wy + dy) % H, (wx + dx) % W
+                if self.shallow[yy, xx]:
+                    self.plant[yy, xx] = 0.3
+                    self.gene[yy, xx] = self.cfg.first_weed
         return int(y), int(x)
 
     def _plants(self, dt: int) -> None:
@@ -353,13 +372,14 @@ class Planet:
         need = self._need(th)
         stress = (
             (1.0 - np.exp(-(((T - topt) / (1.7 * np.maximum(wid, 1.0))) ** 2)))  # 견디는 폭을 벗어난 더위·추위
-            + np.clip(1.0 - soil / (0.6 * need), 0.0, 1.0)  # 가뭄
+            + np.clip(1.0 - np.where(self.shallow, 1.0, soil) / (0.6 * need), 0.0, 1.0)  # 가뭄
+            + np.where(self.shallow, 1.0 - np.clip(g[..., 4], 0.0, 1.0), 0.0)  # 물살이가 아닌 식물은 바다에서 못 버틴다
             + (self.snow > 0.3)
             + (self.water > 0.6) * 2.0
         )
         old = b
         b = b + dt * (cfg.plant_grow * r * b * (1.0 - b) - cfg.plant_die * b * np.clip(stress, 0.0, 3.0))
-        b = np.where(b < 0.004, 0.0, np.clip(b, 0.0, 1.0)) * self.land
+        b = np.where(b < 0.004, 0.0, np.clip(b, 0.0, 1.0)) * self.grow
 
         # 양분: 자란 만큼 흙에서 가져가고, 죽은 만큼 (대부분) 흙으로 돌아간다. 바위가 삭아 아주 천천히 새로 생긴다.
         d = b - old
@@ -386,10 +406,10 @@ class Planet:
         sy = (np.arange(H)[:, None] + dy) % H
         sx = (np.arange(W)[None, :] + dx) % W
         src_b = b[sy, sx]
-        cand = g[sy, sx] + rng.standard_normal((H, W, 4)) * (cfg.mut_temp, cfg.mut_width, cfg.mut_thirst, cfg.mut_dorm)
-        cand = np.clip(cand, (-15.0, 3.0, 0.0, 0.0), (42.0, 22.0, 1.0, 1.0))
+        cand = g[sy, sx] + rng.standard_normal((H, W, 5)) * (cfg.mut_temp, cfg.mut_width, cfg.mut_thirst, cfg.mut_dorm, cfg.mut_aqua)
+        cand = np.clip(cand, (-15.0, 3.0, 0.0, 0.0, 0.0), (42.0, 22.0, 1.0, 1.0, 1.0))
         r_c = self.vigor(cand)
-        arrive = self.land & (src_b > 0) & ((dy != 0) | (dx != 0)) & (rng.random((H, W)) < cfg.seed_rate * dt * src_b) & (r_c > 0.02)
+        arrive = self.grow & (src_b > 0) & ((dy != 0) | (dx != 0)) & (rng.random((H, W)) < cfg.seed_rate * dt * src_b) & (r_c > 0.02)
         empty = b <= 0
         better = rng.random((H, W)) < cfg.invade * np.clip(r_c - r, 0.0, 1.0)
         win = arrive & (empty | better)

@@ -71,6 +71,8 @@ if island.any():
     print(f"섬: {island.sum()}칸 (본토 {(land & ~island).sum()}칸), 식물이 있는 섬 땅 {(w.plant[island] > 0).mean():.0%}", flush=True)
 print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}, 흙의 양분 {w.nutr[land].mean():.2f}", flush=True)
 
+sh = w.shallow
+print(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", flush=True)
 life = Life(w, LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy))
 if resumed is not None:
     life = resumed
@@ -159,6 +161,7 @@ for step in range(1, a.years * year + 1):
         print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도, 후각 {row['nose_gene']:.2f}, 냄새 세기 {row['scent_gene']:.2f}, 살 냄새 나는 주민 {row['meaty']:.0%}", flush=True)
         print(f"        털 {row['fur_gene']:.2f}, 추운 주민 {row['cold']:.0%}, 더운 주민 {row['hot']:.0%}, 추위·더위로 죽음 {row['temp_dead']}", flush=True)
         print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
+        print(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", flush=True)
         if island.any():
             on = island[life.y, life.x]
             for name, m in (("본토", ~on), ("섬", on)):
