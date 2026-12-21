@@ -404,14 +404,17 @@ public class WorldViewer : MonoBehaviour
         {
             // 따라가는 주민의 눈이 보는 칸 (노란 네모)
             Vector2 c0 = Where(si, frac);
-            for (int k = 0; k < 25; k++)
-            {
-                Vector2 o = EyeOffset(now.face[si], now.fov[si], k);
-                Vector2 q = ToScreen(new Vector2(c0.x + o.x, c0.y + o.y), side);
-                float s = Mathf.Max(2f, cellPx);
-                GUI.color = new Color(1f, 0.95f, 0.2f, 0.28f);
-                GUI.DrawTexture(new Rect(q.x - s / 2f, q.y - s / 2f, s, s), white);
-            }
+            for (int oy = -10; oy <= 10; oy++)
+                for (int ox = -10; ox <= 10; ox++)
+                {
+                    int bin = EyeBin(now.face[si], now.fov[si], ox, oy);
+                    if (bin < 0) continue;
+                    Vector2 q = ToScreen(new Vector2(c0.x + ox, c0.y + oy), side);
+                    float s = Mathf.Max(2f, cellPx);
+                    // 자리가 바뀌는 곳이 보이도록 번갈아 조금 다르게 칠한다
+                    GUI.color = new Color(1f, 0.95f, 0.2f, (bin / 5 + bin % 5) % 2 == 0 ? 0.3f : 0.18f);
+                    GUI.DrawTexture(new Rect(q.x - s / 2f, q.y - s / 2f, s, s), white);
+                }
         }
         for (int i = 0; i < now.n; i++)
         {
@@ -437,11 +440,18 @@ public class WorldViewer : MonoBehaviour
                 GUI.DrawTexture(r, disc);
                 if (now.face[i] < 8)
                 {
-                    // 코: 향한 쪽에 흰 점
-                    float fx = FaceX[now.face[i]], fy = FaceY[now.face[i]];
-                    float fl = Mathf.Sqrt(fx * fx + fy * fy), ns = Mathf.Max(3f, size * 0.38f);
-                    GUI.color = Color.white;
-                    GUI.DrawTexture(new Rect(p.x + fx / fl * size * 0.42f - ns / 2f, p.y + fy / fl * size * 0.42f - ns / 2f, ns, ns), disc);
+                    // 눈 두 개: 향한 쪽에 흰자, 그 안에 앞을 보는 검은 눈동자
+                    float fa = now.face[i] * Mathf.PI / 4f;
+                    float es = Mathf.Max(3f, size * 0.3f), ps2 = es * 0.5f;
+                    for (int e = -1; e <= 1; e += 2)
+                    {
+                        float ea = fa + e * 0.5f;
+                        float ex = p.x + Mathf.Sin(ea) * size * 0.3f, ey = p.y - Mathf.Cos(ea) * size * 0.3f;
+                        GUI.color = Color.white;
+                        GUI.DrawTexture(new Rect(ex - es / 2f, ey - es / 2f, es, es), disc);
+                        GUI.color = Color.black;
+                        GUI.DrawTexture(new Rect(ex + Mathf.Sin(fa) * es * 0.22f - ps2 / 2f, ey - Mathf.Cos(fa) * es * 0.22f - ps2 / 2f, ps2, ps2), disc);
+                    }
                 }
             }
             else
@@ -455,14 +465,18 @@ public class WorldViewer : MonoBehaviour
 
     void Fill(Rect r, Color c) { GUI.color = c; GUI.DrawTexture(r, white); }
 
-    // 눈의 k번째 자리(가까이~멀리 5 × 왼쪽~오른쪽 5)가 보는 칸. 코어(nuri/life.py의 eye_cells)와 같은 셈.
-    static Vector2 EyeOffset(int face, int fovByte, int k)
+    // 둘레의 칸 (ox, oy)이 눈의 어느 자리에 들어오는지 (0~24). 안 보이면 -1. 코어(nuri/life.py의 eye_bins)와 같은 셈.
+    static int EyeBin(int face, int fovByte, int ox, int oy)
     {
-        float fov = fovByte / 255f * 360f * Mathf.Deg2Rad;
-        float reach = Mathf.Max(1f, Mathf.Sqrt(2f * 25f / Mathf.Max(fov, 0.01f)));
-        float ang = face * Mathf.PI / 4f + fov * ((k % 5 + 0.5f) / 5f - 0.5f);
-        float dist = 1f + (reach - 1f) * (k / 5) / 4f;
-        return new Vector2(Mathf.Round(dist * Mathf.Sin(ang)), Mathf.Round(-dist * Mathf.Cos(ang)));
+        float fov = Mathf.Max(fovByte / 255f * 2f * Mathf.PI, 0.01f);
+        float reach = Mathf.Max(1f, Mathf.Sqrt(50f / fov));
+        float d = Mathf.Sqrt(ox * ox + oy * oy);
+        if (d <= 0f || d > reach + 0.5f) return -1;
+        float rel = Mathf.Repeat(Mathf.Atan2(ox, -oy) - face * Mathf.PI / 4f + Mathf.PI, 2f * Mathf.PI) - Mathf.PI;
+        if (Mathf.Abs(rel) > fov / 2f + 1e-4f) return -1;
+        int sect = Mathf.Clamp(Mathf.FloorToInt((rel + fov / 2f) / fov * 5f), 0, 4);
+        int ring = Mathf.Clamp(Mathf.FloorToInt((d - 0.5f) / reach * 5f), 0, 4);
+        return ring * 5 + sect;
     }
 
     void Bar(float x, float y, float w, string name, float v, bool chosen, Color col, bool pct)
@@ -494,8 +508,7 @@ public class WorldViewer : MonoBehaviour
             float fovR = Mathf.Max(now.fov[i] / 255f * 2f * Mathf.PI, 0.01f);
             float reach = Mathf.Max(1f, Mathf.Sqrt(50f / fovR));
             bool wide = fovR > Mathf.PI * 1.05f;   // 반 바퀴보다 넓게 보면 자기 자리를 가운데에 둔다
-            float sc = wide ? 38f / reach : Mathf.Min(74f / reach, 40f / (reach * Mathf.Sin(Mathf.Min(0.4f * fovR, Mathf.PI / 2f))));
-            float cs = Mathf.Clamp(sc * 0.9f, 5f, 15f);
+            float sc = wide ? 38f / (reach + 0.5f) : Mathf.Min(74f / (reach + 0.5f), 40f / ((reach + 0.5f) * Mathf.Sin(Mathf.Min(0.5f * fovR, Mathf.PI / 2f))));
             float ox = gx + 44f, oy = wide ? gy + 42f : gy + 80f;
             for (int k = 0; k < 25; k++)
             {
@@ -506,8 +519,14 @@ public class WorldViewer : MonoBehaviour
                 else if (g == 2) c = v >= 0f ? Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(1f, 0.55f, 0.15f), v) : Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(0.15f, 0.3f, 0.5f), -v);
                 else c = Color.Lerp(dark, new Color(0.25f, 0.6f, 1f), v);
                 // 실제 시야각대로 펼친 부채꼴 위에 그린다 (위 = 향한 쪽)
-                float rel = fovR * ((k % 5 + 0.5f) / 5f - 0.5f), dist = 1f + (reach - 1f) * (k / 5) / 4f;
-                Fill(new Rect(ox + dist * sc * Mathf.Sin(rel) - cs / 2f, oy - dist * sc * Mathf.Cos(rel) - cs / 2f, cs, cs), c);
+                // 자리 하나 = 부채꼴의 한 조각. 조각 안을 잘게 찍어 채운다.
+                for (int u = 0; u < 4; u++)
+                    for (int w = 0; w < 4; w++)
+                    {
+                        float rel = fovR * ((k % 5 + (u + 0.5f) / 4f) / 5f - 0.5f), dist = 0.5f + reach * (k / 5 + (w + 0.5f) / 4f) / 5f;
+                        float ps = Mathf.Max(2f, Mathf.Max(sc * reach / 20f, dist * sc * fovR / 20f) * 0.92f);
+                        Fill(new Rect(ox + dist * sc * Mathf.Sin(rel) - ps / 2f, oy - dist * sc * Mathf.Cos(rel) - ps / 2f, ps, ps), c);
+                    }
             }
             Fill(new Rect(ox - 2f, oy - 2f, 4f, 4f), Color.white);
         }
@@ -788,7 +807,7 @@ public class WorldViewer : MonoBehaviour
             if (version >= 3)
             {
                 showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기 (밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림)");
-                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다\n흰 점 = 향한 쪽, 노란 네모 = 따라가는 주민의 눈이 보는 칸");
+                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸");
             }
             GUILayout.Space(10);
             GUILayout.Label(string.Format("확대 {0:0.0}배  (휠 = 확대·축소, 드래그 = 이동)", zoom));

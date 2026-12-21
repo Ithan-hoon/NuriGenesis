@@ -22,7 +22,8 @@
   뜯는 양은 무는 쪽의 몸에 비례한다. 물린 쪽은 살이 줄고, 뼈대의 60% 밑이 되면 죽는다. 주검은 남지 않는다.
 - 앞뒤: 몸에는 향한 쪽이 있다 (8방향). 걷기는 앞으로만 가고, 돌려면 왼쪽·오른쪽으로 한 칸(45도)씩 돈다. 무는 것은 바로 앞 칸의 주민이다.
 - 눈: 앞쪽 부채꼴만 본다. 부채꼴의 각도(시야각)는 유전자다. 눈이 보는 넓이는 같아서, 좁게 보면 멀리 보고 넓게 보면 가까이 본다.
-  눈에는 가로 5 × 세로 5 = 25개의 자리가 있고, 자리마다 부채꼴 안의 한 칸을 본다 (가로 = 왼쪽~오른쪽, 세로 = 가까이~멀리).
+  눈에는 가로 5 × 세로 5 = 25개의 자리가 있다 (가로 = 왼쪽~오른쪽, 세로 = 가까이~멀리). 부채꼴 안의 칸은 빠짐없이 어느 한 자리에 들어온다.
+  자리의 값: 식물·높낮이·물은 그 자리에 들어온 칸들의 평균, 다른 주민은 몸 크기의 합. 먼 자리일수록 칸이 많이 들어와 흐릿하다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -44,8 +45,12 @@ ACTION_NAMES = ["forward", "turn_left", "turn_right", "mouth", "rest", "reproduc
 
 N_RING, N_SECT = 5, 5  # 눈의 자리: 가까이~멀리 5 × 왼쪽~오른쪽 5
 N_EYE = N_RING * N_SECT
-SECT = (np.arange(N_SECT) + 0.5) / N_SECT - 0.5  # 부채꼴 안에서의 자리 (-0.4 ~ +0.4)
-RING = np.arange(N_RING) / (N_RING - 1.0)  # 0 = 바로 앞 칸, 1 = 볼 수 있는 가장 먼 곳
+EYE_R = 10  # 눈이 닿을 수 있는 가장 먼 거리 (시야각 30도일 때 9.8칸)
+_oy, _ox = np.mgrid[-EYE_R : EYE_R + 1, -EYE_R : EYE_R + 1]
+_near = (_ox != 0) | (_oy != 0)
+EYE_OX, EYE_OY = _ox[_near], _oy[_near]  # 제 자리를 뺀 둘레의 칸
+EYE_DIST = np.hypot(EYE_OX, EYE_OY)
+EYE_ANG = np.arctan2(EYE_OX, -EYE_OY)  # 북쪽이 0, 시계 방향
 FACE_ANG = np.arange(8) * np.pi / 4.0  # 향한 쪽의 각도 (북쪽이 0, 시계 방향)
 N_IN = 4 * N_EYE + 2 + 4  # 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집
 N_HID = 16
@@ -242,29 +247,40 @@ class Life:
         """새끼를 낳아 놓을 수 없는 칸: 바다, 깊은 물."""
         return ~self.p.land | (self.p.water > self.cfg.deep)
 
-    def eye_cells(self):
-        """눈의 자리마다 보는 칸. (n, 25)짜리 x, y와 '제 자리를 본다'는 표시."""
-        fov = np.radians(self.genome[:, G_FOV].astype(np.float64))
+    def eye_bins(self):
+        """주민마다, 둘레의 칸(EYE_OX, EYE_OY)이 눈의 어느 자리에 들어오는지. 안 보이는 칸은 -1. (n, 칸 수)"""
+        fov = np.radians(self.genome[:, G_FOV].astype(np.float64))[:, None]
         reach = np.maximum(np.sqrt(2.0 * self.cfg.eye_area / fov), 1.0)  # 부채꼴의 넓이가 같도록: 좁게 보면 멀리
-        ang = FACE_ANG[self.face][:, None] + fov[:, None] * SECT[None, :]
-        dist = 1.0 + (reach[:, None] - 1.0) * RING[None, :]
-        ox = np.rint(dist[:, :, None] * np.sin(ang)[:, None, :]).astype(np.int64).reshape(self.n, N_EYE)
-        oy = np.rint(-dist[:, :, None] * np.cos(ang)[:, None, :]).astype(np.int64).reshape(self.n, N_EYE)
-        return (self.x[:, None] + ox) % self.W, (self.y[:, None] + oy) % self.H, (ox == 0) & (oy == 0)
+        rel = (EYE_ANG[None, :] - FACE_ANG[self.face][:, None] + np.pi) % (2.0 * np.pi) - np.pi  # 향한 쪽에서 잰 각도
+        inside = (np.abs(rel) <= fov / 2.0 + 1e-9) & (EYE_DIST[None, :] <= reach + 0.5)
+        sect = np.clip(np.floor((rel + fov / 2.0) / fov * N_SECT), 0, N_SECT - 1).astype(np.int64)
+        ring = np.clip(np.floor((EYE_DIST[None, :] - 0.5) / reach * N_RING), 0, N_RING - 1).astype(np.int64)
+        return np.where(inside, ring * N_SECT + sect, -1)
 
     def _sense(self, occ) -> np.ndarray:
         cfg, p = self.cfg, self.p
-        xs, ys, own = self.eye_cells()
-        plant = p.plant[ys, xs]
-        o = occ[ys, xs]
+        n = self.n
+        bins = self.eye_bins()
+        seen = bins >= 0
+        row = np.broadcast_to(np.arange(n)[:, None], bins.shape)[seen]
+        idx = row * N_EYE + bins[seen]
+        xs = ((self.x[:, None] + EYE_OX[None, :]) % self.W)[seen]
+        ys = ((self.y[:, None] + EYE_OY[None, :]) % self.H)[seen]
+        count = np.maximum(np.bincount(idx, minlength=n * N_EYE), 1)
+
+        def mean(v):  # 자리에 들어온 칸들의 평균
+            return (np.bincount(idx, weights=v, minlength=n * N_EYE) / count).reshape(n, N_EYE)
+
         body = self.body()
-        others = np.where((o >= 0) & ~own, body[np.maximum(o, 0)], 0.0)
+        plant = mean(p.plant[ys, xs])
+        o = occ[ys, xs]
+        others = np.bincount(idx, weights=np.where(o >= 0, body[np.maximum(o, 0)], 0.0), minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 몸의 합
         # 높낮이: 내 자리보다 얼마나 높은가 (절벽 높이를 1로).
         ground = np.maximum(p.elev, 0.0)
         cliff = cfg.cliff * body ** (-1.0 / 3.0)  # 작은 몸은 더 높은 턱도 오른다
-        rise = np.clip((ground[ys, xs] - ground[self.y, self.x][:, None]) * p.scale / cliff[:, None], -1.0, 1.0)
+        rise = np.clip(mean((ground[ys, xs] - ground[self.y, self.x][row]) * p.scale / cliff[row]), -1.0, 1.0)
         depth = self.depth()
-        water = np.clip(depth[ys, xs] / 2.0, 0.0, 1.0)
+        water = mean(np.clip(depth[ys, xs] / 2.0, 0.0, 1.0))
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
