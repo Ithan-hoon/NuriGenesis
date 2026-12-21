@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from nuri import picture as pic
+from nuri import life as life_mod
 from nuri.life import FLESH, G_BABY, G_SIZE, G_SPEED, G_SWIM, Life, LifeConfig
 from nuri.planet import Planet, PlanetConfig
 
@@ -40,7 +41,26 @@ out = Path(a.out) / f"seed{a.seed}"
 out.mkdir(parents=True, exist_ok=True)
 t0 = time.time()
 saved = out / f"planet_{a.size}_y{a.plant_years}.pkl"
-if saved.exists():
+resumed = None
+if a.resume:
+    w, resumed = pickle.loads(Path(a.resume).read_bytes())
+    # 저장한 뒤에 뇌의 모양이 바뀌었으면 옮겨 준다: 행동 11개 → 12개(물기). 새 행동의 연결은 무작위로 채운다.
+    g, k = resumed.genome, len(resumed.genome)
+    if g.shape[1] != life_mod.N_PARAMS:
+        b = life_mod.N_IN * life_mod.N_HID + life_mod.N_HID
+        c = b + life_mod.N_HID * 11
+        d = c + 11
+        assert g.shape[1] == d + 4, "저장한 주민의 뇌 모양을 옮길 수 없다"
+        r = np.random.default_rng(a.seed)
+        s = resumed.cfg.init_weight_sigma
+        w2 = np.concatenate([g[:, b:c].reshape(k, 11, life_mod.N_HID), r.standard_normal((k, 1, life_mod.N_HID)) * s], axis=1).reshape(k, -1)
+        resumed.genome = np.concatenate([g[:, :b], w2, g[:, c:d], r.standard_normal((k, 1)) * s, g[:, d:]], axis=1).astype(np.float32)
+        print("저장한 주민의 뇌를 새 모양으로 옮김 (물기 행동 추가)", flush=True)
+    resumed.last_mind = np.zeros((k, life_mod.N_MIND), dtype=np.uint8)
+    if not hasattr(resumed, "bitten"):
+        resumed.bitten = np.zeros(k, dtype=bool)
+    print(f"이어서 돌림: {a.resume} ({w.t / w.cfg.year:.1f}년째, 주민 {k}마리)", flush=True)
+elif saved.exists():
     w = pickle.loads(saved.read_bytes())
     print(f"저장해 둔 세계를 읽음: {saved}", flush=True)
 else:
@@ -61,11 +81,8 @@ if island.any():
 print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}, 흙의 양분 {w.nutr[land].mean():.2f}", flush=True)
 
 life = Life(w, LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy))
-if a.resume:
-    w, life = pickle.loads(Path(a.resume).read_bytes())
-    land = w.land
-    island = getattr(w, "island", np.zeros_like(land))
-    print(f"이어서 돌림: {a.resume} ({w.t / year:.1f}년째, 주민 {life.n}마리)", flush=True)
+if resumed is not None:
+    life = resumed
 rec = None
 if not a.no_record:
     from nuri.planet_replay import PlanetRecorder
@@ -120,6 +137,11 @@ for step in range(1, a.years * year + 1):
             "rest_share": acc["rest"] / n,
             "repro_share": acc["reproduce"] / n,
             "mouth_hit": acc["mouth_hit"] / max(acc["mouth"], 1),
+            "bite_share": acc["bite"] / n,
+            "bite_hit": acc["bite_hits"] / max(acc["bite"], 1),
+            "bitten_dead": acc["deaths_bitten"],
+            "flesh_eaten": acc["flesh_eaten"],
+            "plant_eaten": acc["ate"],
             "blocked": acc["blocked_moves"] / max(moves, 1),
             "plant_land": float((w.plant[land] > 0).mean()),
             "green_land": float((w.plant[land] > 0.3).mean()),
@@ -134,6 +156,7 @@ for step in range(1, a.years * year + 1):
             f"우거진 땅 {row['green_land']:.0%} 양분 {row['nutr']:.2f} 위도 {row['lat_min']:+.2f}~{row['lat_max']:+.2f} ({time.time() - t0:.0f}초)",
             flush=True,
         )
+        print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
         if island.any():
             on = island[life.y, life.x]
             for name, m in (("본토", ~on), ("섬", on)):

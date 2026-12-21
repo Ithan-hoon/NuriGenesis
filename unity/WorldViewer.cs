@@ -32,7 +32,8 @@ public class WorldViewer : MonoBehaviour
     const int FileHead = 4 + 5 * 4;
     int creatureSize = 16;
     int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
-    int MindSize { get { return nIn + 27; } }   // 본 것 + 가운데 층 16 + 행동별 확률 11
+    int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
+    int MindSize { get { return nIn + 16 + nAct; } }   // 본 것 + 가운데 층 16 + 행동별 확률
     const int MaxMind = 140;
 
     // 한 프레임의 주민들
@@ -98,7 +99,7 @@ public class WorldViewer : MonoBehaviour
     static readonly string[] ActionNames =
     {
         "걷기 (북)", "걷기 (북동)", "걷기 (동)", "걷기 (남동)", "걷기 (남)", "걷기 (남서)", "걷기 (서)", "걷기 (북서)",
-        "입에 넣기", "쉬기", "번식"
+        "입에 넣기", "쉬기", "번식", "물기"
     };
 
     void Start()
@@ -179,8 +180,9 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 6) throw new Exception("모르는 형식 버전: " + version);
+            if (version < 2 || version > 7) throw new Exception("모르는 형식 버전: " + version);
             nIn = version >= 6 ? 103 : 102;
+            nAct = version >= 7 ? 12 : 11;
             creatureSize = version >= 5 ? 20 + MindSize : version >= 4 ? 20 : 16;
             frameHead = version == 2 ? 12 : 16;
             width = BitConverter.ToInt32(head, 8);
@@ -408,8 +410,10 @@ public class WorldViewer : MonoBehaviour
             if (size >= 6f)
             {
                 // 테두리: 헤엄치는 중이면 하늘색, 물을 걸어서 건너는 중이면 옅은 파랑, 땅이면 검정
-                GUI.color = now.water[i] == 2 ? new Color(0.3f, 0.9f, 1f, 0.95f) : now.water[i] == 1 ? new Color(0.55f, 0.75f, 1f, 0.8f) : new Color(0f, 0f, 0f, 0.55f);
-                float edge = now.water[i] > 0 ? 2f : 1f;
+                int wq = now.water[i] & 3;
+                bool hurt = (now.water[i] & 4) != 0;   // 지난 턴에 물렸다
+                GUI.color = hurt ? new Color(1f, 0.1f, 0.05f, 1f) : wq == 2 ? new Color(0.3f, 0.9f, 1f, 0.95f) : wq == 1 ? new Color(0.55f, 0.75f, 1f, 0.8f) : new Color(0f, 0f, 0f, 0.55f);
+                float edge = hurt ? 4f : wq > 0 ? 2f : 1f;
                 GUI.DrawTexture(new Rect(r.x - edge, r.y - edge, r.width + 2f * edge, r.height + 2f * edge), disc);
                 GUI.color = EnergyColor(now.energy[i]);
                 GUI.DrawTexture(r, disc);
@@ -500,11 +504,11 @@ public class WorldViewer : MonoBehaviour
         }
         GUI.color = Color.white;
         GUI.Label(new Rect(x0 + 10f, ay + 24f, 50f, 22f), string.Format("{0:0}%", walk * 100f));
-        string[] rest = { "입에 넣기", "쉬기", "번식" };
-        for (int k = 0; k < 3; k++)
+        string[] rest = { "입에 넣기", "쉬기", "번식", "물기" };
+        for (int k = 0; k < nAct - 8; k++)
         {
             float p = now.mind[b + nIn + 24 + k] / 255f;
-            float ry = ay + 6f + k * 26f;
+            float ry = ay + 4f + k * 21f;
             GUI.color = Color.white;
             GUI.Label(new Rect(x0 + 152f, ry - 3f, 70f, 22f), rest[k]);
             if (chosen == 8 + k) Fill(new Rect(x0 + 222f, ry - 2f, 134f, 18f), Color.yellow);
@@ -675,7 +679,7 @@ public class WorldViewer : MonoBehaviour
             if (version >= 3)
             {
                 showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기 (밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림)");
-                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중");
+                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다");
             }
             GUILayout.Space(10);
             GUILayout.Label(string.Format("확대 {0:0.0}배  (휠 = 확대·축소, 드래그 = 이동)", zoom));
@@ -705,7 +709,8 @@ public class WorldViewer : MonoBehaviour
                         float stride = Mathf.Min(1f, sp * Mathf.Pow(Mathf.Max(now.body[selIndex], 0.0001f), 1f / 3f));
                         GUILayout.Label(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
                     }
-                    int wq = now.water[selIndex];
+                    int wq = now.water[selIndex] & 3;
+                    if ((now.water[selIndex] & 4) != 0) GUILayout.Label("방금 물렸다!");
                     GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));
                 }
                 GUILayout.Label("세대 " + now.gen[selIndex]);

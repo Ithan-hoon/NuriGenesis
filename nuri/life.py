@@ -18,6 +18,8 @@
   주민은 자기가 뼈대에 비해 얼마나 말랐는지 느낀다.
 - 출산 후: 한동안 약해진다 (걸음이 느려지고, 자리 다툼에서 밀리고, 유지비가 더 든다). 시간이 지나면 돌아온다.
 - 창세 보충: 주민 수가 하한의 두 배를 넘으면 꺼지고 다시 켜지지 않는다.
+- 물기: 무는 행동을 고르면 옆 8칸에 있는 주민 가운데 하나(무작위)를 문다. 누구든 물 수 있다. 뜯어낸 살이 곧 먹이다.
+  뜯는 양은 무는 쪽의 몸에 비례한다. 물린 쪽은 살이 줄고, 뼈대의 60% 밑이 되면 죽는다. 주검은 남지 않는다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -31,7 +33,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from nuri.core import A_MOUTH, A_REPRO, A_REST, ACTION_NAMES, DIAGONAL, DIRS, N_ACTIONS, OTHERS_COLS, OX, OY
+from nuri.core import A_MOUTH, A_REPRO, A_REST, DIAGONAL, DIRS, OTHERS_COLS, OX, OY
+from nuri.core import ACTION_NAMES as _CORE_NAMES
+
+A_BITE = 11  # 옆 칸의 주민을 물기
+N_ACTIONS = 12
+ACTION_NAMES = [*_CORE_NAMES, "bite"]
 
 N_IN = 25 + 24 + 25 + 25 + 4  # 식물 25 + 다른 주민 24(몸 크기) + 높낮이 25 + 물 깊이 25 + 자기 에너지·몸 크기·물기·살집
 N_HID = 16
@@ -89,6 +96,10 @@ class LifeConfig:
     recov: int = 100  # 다 돌아오는 데 걸리는 턴
     weak_slow: float = 0.5  # 낳은 직후 걸음과 힘이 줄어드는 비율
     weak_cost: float = 0.5  # 낳은 직후 유지비가 느는 비율
+    # 물기 (수치는 잠정)
+    bite_flesh: float = 0.3  # 한 번 물어 뜯는 살 (무는 쪽 살에 대한 비율)
+    meat_back: float = 0.8  # 뜯은 살이 에너지로 바뀌는 비율 (그 살을 만드는 데 든 에너지에 대해)
+    cost_bite: float = 0.3  # 무는 데 드는 힘 (몸 크기 1 기준)
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
@@ -122,6 +133,7 @@ class Life:
         self.wet = np.zeros(0)  # 몸의 물기 (0~1)
         self.frame = np.zeros(0)  # 뼈대: 지금까지 가장 컸던 몸의 살
         self.weak = np.zeros(0)  # 출산 후 약해진 정도 (1 → 0)
+        self.bitten = np.zeros(0, dtype=bool)  # 지난 턴에 물렸나
         self.seeding = True  # 창세 보충이 켜져 있나
         self.seed_off_step = -1
         self.walk = np.zeros(0)  # 다음 칸까지 걸어온 만큼 (0~1)
@@ -154,6 +166,7 @@ class Life:
         self.wet = np.concatenate([self.wet, np.full(k, 0.8)])
         self.frame = np.concatenate([self.frame, hp])
         self.weak = np.concatenate([self.weak, np.zeros(k)])
+        self.bitten = np.concatenate([self.bitten, np.zeros(k, dtype=bool)])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
         self.gen = np.concatenate([self.gen, gen])
@@ -249,7 +262,7 @@ class Life:
     def step(self) -> dict:
         cfg, p = self.cfg, self.p
         W, H = self.W, self.H
-        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0}
+        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0}
         counts = np.zeros(N_ACTIONS, dtype=np.int64)
 
         if self.n > 0:
@@ -307,6 +320,27 @@ class Life:
                 self.wet[eaters] = np.minimum(1.0, self.wet[eaters] + amt * cfg.plant_water)
                 st["ate"] = float(amt.sum())
                 st["mouth_hit"] = int((amt > 0.01).sum())
+            # 물기: 옆 칸의 주민 하나를 문다. 뜯어낸 살이 곧 먹이다.
+            hurt_bite = np.zeros(self.n)
+            biters = np.flatnonzero(action == A_BITE)
+            if len(biters):
+                self.energy[biters] -= cfg.cost_bite * body[biters]
+                occ2 = self._occupancy()
+                nb = occ2[(self.y[biters][:, None] + DIRS[:, 1]) % H, (self.x[biters][:, None] + DIRS[:, 0]) % W]
+                j = np.argmin(self.rng.random(nb.shape) + (nb < 0) * 10.0, axis=1)  # 옆에 있는 주민 가운데 무작위로 하나
+                target = nb[np.arange(len(biters)), j]
+                hit = target >= 0
+                bi, tg = biters[hit], target[hit]
+                if len(bi):
+                    tear = cfg.bite_flesh * self.hp[bi] * (1.0 - cfg.weak_slow * self.weak[bi])
+                    np.add.at(hurt_bite, tg, tear)
+                    got = tear * np.minimum(1.0, self.hp[tg] / hurt_bite[tg])  # 여럿이 물면 있는 살을 나눠 갖는다
+                    self.energy[bi] += got * cfg.flesh_energy * cfg.meat_back
+                    hurt_bite = np.minimum(hurt_bite, self.hp)
+                    self.hp -= hurt_bite
+                    st["bite_hits"] = len(bi)
+                    st["flesh_eaten"] = float(got.sum())
+            self.bitten = hurt_bite > 0
             np.minimum(self.energy, cfg.max_energy * body, out=self.energy)
 
             # 목마름과 물에 빠짐: 살이 깎인다
@@ -380,11 +414,13 @@ class Life:
                 starved = self.hp < cfg.lean_die * self.frame
                 # 무엇 때문에 죽었나: 이번 스텝에 살을 가장 많이 깎은 것
                 pad = self.n - len(hurt_dry)  # 이번 스텝에 태어난 새끼의 몫
-                hurt_dry, hurt_drown = np.pad(hurt_dry, (0, pad)), np.pad(hurt_drown, (0, pad))
+                hurt_dry, hurt_drown, hurt_bite = np.pad(hurt_dry, (0, pad)), np.pad(hurt_drown, (0, pad)), np.pad(hurt_bite, (0, pad))
+                why_bite = starved & (hurt_bite > 0) & (hurt_bite >= hurt_drown) & (hurt_bite >= hurt_dry) & (hurt_bite >= burn)
+                st["deaths_bitten"] = int(why_bite.sum())
                 why_drown = starved & (hurt_drown > 0) & (hurt_drown >= hurt_dry) & (hurt_drown >= burn)
                 why_dry = starved & ~why_drown & (hurt_dry > 0) & (hurt_dry >= burn)
-                st["deaths_drown"] = int(why_drown.sum())
-                st["deaths_thirst"] = int(why_dry.sum())
+                st["deaths_drown"] = int((why_drown & ~why_bite).sum())
+                st["deaths_thirst"] = int((why_dry & ~why_bite).sum())
             else:
                 starved = self.energy <= 0
             old = (self.age >= cfg.max_age) & ~starved
@@ -395,7 +431,7 @@ class Life:
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "walk", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "walk", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
