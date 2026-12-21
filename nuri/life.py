@@ -31,6 +31,7 @@
   좋은 코는 유지비가 든다. 타고난 것보다 냄새를 죽이는 데도 유지비가 든다.
 - 추위와 더위: 몸에는 견디기 편한 기온의 띠가 있다 (폭 20도). 털(유전자)이 두꺼우면 띠가 추운 쪽으로 내려가고, 몸이 크면 열이 덜 빠져서 또 내려간다.
   띠보다 추우면 몸을 데우느라 유지비가 늘고, 더우면 물기가 빨리 마른다. 띠에서 10도 넘게 벗어나면 살이 깎인다.
+  물속에서는 몸의 열이 빨리 빠져서 8도 더 춥게 느낀다 (더울 때는 시원하고, 추울 때는 더 춥다).
   주민은 지금 제 몸이 추운지 더운지만 느낀다 (입력 1개). 다른 곳의 기온은 모른다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
@@ -157,6 +158,7 @@ class LifeConfig:
     cold_cost: float = 1.0  # 띠보다 10도 추울 때 유지비가 느는 비율
     heat_thirst: float = 1.0  # 띠보다 10도 더울 때 물기가 더 빨리 마르는 비율
     temp_hurt: float = 0.01  # 띠에서 10도 넘게 벗어난 뒤 10도마다 턴당 잃는 살의 비율
+    wet_cool: float = 8.0  # 물속에 있으면 이만큼 더 춥게 느낀다 (도)
     first_fur: float = 0.3
     mut_fur: float = 0.03
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
@@ -338,7 +340,7 @@ class Life:
         cfg = self.cfg
         body = self.body() if body is None else body
         low = cfg.comfy_low - cfg.fur_warm * self.genome[:, G_FUR] - cfg.size_warm * (body ** (1.0 / 3.0) - 1.0)
-        t = self.p.temp[self.y, self.x]
+        t = self.p.temp[self.y, self.x] - cfg.wet_cool * (self.depth()[self.y, self.x] > 0.05)  # 물속에서는 몸의 열이 빨리 빠진다
         return np.clip(low - t, 0.0, None) / 10.0, np.clip(t - low - cfg.comfy_width, 0.0, None) / 10.0
 
     def meat_smell(self, body=None) -> np.ndarray:
