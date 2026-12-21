@@ -13,6 +13,11 @@
   민물이 있는 칸에서 입을 쓰면 마신다 (바닷물은 마실 수 없다). 식물을 먹어도 물기가 조금 찬다.
   얕은 물은 걸어서 건넌다 (큰 몸일수록 깊은 데까지). 그보다 깊으면 헤엄쳐야 하고, 헤엄 능력(유전자)이 낮으면
   힘이 많이 들고 물에 빠져 살이 깎인다. 헤엄 능력은 갖고만 있어도 유지비가 든다. 바다도 깊은 물이다.
+- 뼈대: 지금까지 가장 컸던 몸을 기억한다 (줄지 않는다). 몸이 뼈대의 일정 비율(60%) 밑으로 마르면 죽는다.
+  새끼를 낳고 남는 몸도 그 선 위여야 한다. 굶어서 살을 태우면 만들 때 쓴 에너지의 70%만 돌아온다.
+  주민은 자기가 뼈대에 비해 얼마나 말랐는지 느낀다.
+- 출산 후: 한동안 약해진다 (걸음이 느려지고, 자리 다툼에서 밀리고, 유지비가 더 든다). 시간이 지나면 돌아온다.
+- 창세 보충: 주민 수가 하한의 두 배를 넘으면 꺼지고 다시 켜지지 않는다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -28,7 +33,7 @@ import numpy as np
 
 from nuri.core import A_MOUTH, A_REPRO, A_REST, ACTION_NAMES, DIAGONAL, DIRS, N_ACTIONS, OTHERS_COLS, OX, OY
 
-N_IN = 25 + 24 + 25 + 25 + 3  # 식물 25 + 다른 주민 24(몸 크기) + 높낮이 25 + 물 깊이 25 + 자기 에너지·몸 크기·물기
+N_IN = 25 + 24 + 25 + 25 + 4  # 식물 25 + 다른 주민 24(몸 크기) + 높낮이 25 + 물 깊이 25 + 자기 에너지·몸 크기·물기·살집
 N_HID = 16
 N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_ACTIONS + N_ACTIONS
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
@@ -39,7 +44,7 @@ N_PARAMS = N_BRAIN + 4
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[25:49] = 2.0  # 다른 주민의 몸 크기
-MIND_SCALE[N_IN - 2] = 2.0  # 자기 몸 크기
+MIND_SCALE[100] = 2.0  # 자기 몸 크기
 FLESH = 30.0  # 크기 1인 몸의 살
 
 
@@ -77,6 +82,14 @@ class LifeConfig:
     dry: float = 0.02  # 물기가 바닥났을 때 스텝마다 잃는 살의 비율
     plant_water: float = 0.4  # 식물 1을 먹으면 차는 물기
     mut_swim: float = 0.03
+    # 뼈대와 살
+    lean_die: float = 0.6  # 몸이 뼈대의 이 비율 밑으로 마르면 죽는다 (사용자 결정)
+    burn_back: float = 0.7  # 살을 태울 때 돌아오는 에너지의 비율 (사용자 결정)
+    # 출산 후 약해짐 (모양은 사용자 결정, 수치는 잠정)
+    recov: int = 100  # 다 돌아오는 데 걸리는 턴
+    weak_slow: float = 0.5  # 낳은 직후 걸음과 힘이 줄어드는 비율
+    weak_cost: float = 0.5  # 낳은 직후 유지비가 느는 비율
+    seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
 
@@ -107,6 +120,10 @@ class Life:
         self.hp = np.zeros(0)  # 살 (지금 몸 크기 = hp / FLESH)
         self.hp0 = np.zeros(0)  # 태어날 때의 살
         self.wet = np.zeros(0)  # 몸의 물기 (0~1)
+        self.frame = np.zeros(0)  # 뼈대: 지금까지 가장 컸던 몸의 살
+        self.weak = np.zeros(0)  # 출산 후 약해진 정도 (1 → 0)
+        self.seeding = True  # 창세 보충이 켜져 있나
+        self.seed_off_step = -1
         self.walk = np.zeros(0)  # 다음 칸까지 걸어온 만큼 (0~1)
         self.age = np.zeros(0, dtype=np.int64)
         self.gen = np.zeros(0, dtype=np.int64)
@@ -135,6 +152,8 @@ class Life:
         self.hp = np.concatenate([self.hp, hp])
         self.hp0 = np.concatenate([self.hp0, hp])
         self.wet = np.concatenate([self.wet, np.full(k, 0.8)])
+        self.frame = np.concatenate([self.frame, hp])
+        self.weak = np.concatenate([self.weak, np.zeros(k)])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
         self.gen = np.concatenate([self.gen, gen])
@@ -176,7 +195,8 @@ class Life:
         return k
 
     def _resolve(self, idx, cells):
-        order = np.lexsort((self.ids[idx], -self.hp[idx]))  # 몸이 큰 쪽이 차지한다
+        power = self.hp[idx] * (1.0 - self.cfg.weak_slow * self.weak[idx])
+        order = np.lexsort((self.ids[idx], -power))  # 몸이 큰 쪽이 차지한다 (낳은 직후에는 힘이 준다)
         sorted_cells = cells[order]
         _, first = np.unique(sorted_cells, return_index=True)
         return idx[order[first]], sorted_cells[first]
@@ -206,7 +226,8 @@ class Life:
         rise = np.clip((ground[ys, xs] - ground[self.y, self.x][:, None]) * p.scale / cliff[:, None], -1.0, 1.0)
         water = np.clip(self.depth()[ys, xs] / 2.0, 0.0, 1.0)
         me = (self.energy / (cfg.max_energy * body))[:, None]
-        return np.concatenate([plant, others, rise, water, me, body[:, None], self.wet[:, None]], axis=1).astype(np.float32)
+        lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
+        return np.concatenate([plant, others, rise, water, me, body[:, None], self.wet[:, None], lean[:, None]], axis=1).astype(np.float32)
 
     def _think(self, inp) -> np.ndarray:
         n, g = self.n, self.genome
@@ -239,7 +260,8 @@ class Life:
             self.age += 1
             body = self.body()
             swim = self.genome[:, G_SWIM].astype(np.float64)
-            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim)
+            self.weak = np.maximum(self.weak - 1.0 / cfg.recov, 0.0)
+            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.weak_cost * self.weak)
             depth = self.depth()
             legs = cfg.wade_depth * body ** (1.0 / 3.0)  # 걸어서 건널 수 있는 깊이
             ground = np.maximum(p.elev, 0.0)
@@ -260,7 +282,7 @@ class Life:
                 speed = self.genome[movers, G_SPEED].astype(np.float64)
                 self.energy[movers] -= cfg.cost_move * np.where(DIAGONAL[d], cfg.diag_factor, 1.0) * effort * body[movers] * speed**2
                 # 보폭만큼 걸어 나간다. 한 칸을 다 걸어야 옮겨 간다.
-                self.walk[movers] = np.minimum(self.walk[movers] + speed * body[movers] ** (1.0 / 3.0), 1.0)
+                self.walk[movers] = np.minimum(self.walk[movers] + speed * body[movers] ** (1.0 / 3.0) * (1.0 - cfg.weak_slow * self.weak[movers]), 1.0)
                 ready = self.walk[movers] >= 1.0
                 st["blocked_moves"] = int((wall & ready).sum())
                 st["steps_ready"] = int(ready.sum())
@@ -304,6 +326,7 @@ class Life:
                 spare = np.clip(self.energy - cfg.grow_when * cfg.max_energy * body, 0.0, None)
                 add = np.minimum(np.minimum(cfg.grow * body, np.clip(full - self.hp, 0.0, None)), spare / cfg.flesh_energy)
                 self.hp += add
+                self.frame = np.maximum(self.frame, self.hp)
                 self.energy -= add * cfg.flesh_energy
 
             # 번식 (혼자, 옆의 빈 땅에)
@@ -327,10 +350,11 @@ class Life:
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
                         child[:, G_SWIM] = np.clip(self.genome[winners, G_SWIM] + self.rng.standard_normal(k) * cfg.mut_swim, 0.0, 1.0)
                         flesh = FLESH * child[:, G_SIZE] * child[:, G_BABY]  # 새끼의 몸은 어미의 살에서 나온다
-                        can = self.hp[winners] - flesh >= 0.75 * self.hp0[winners]  # 낳고도 어미가 버틸 수 있어야 한다
+                        can = self.hp[winners] - flesh >= cfg.lean_die * self.frame[winners]  # 낳고 남는 몸이 죽는 선 위여야 한다
                         st["repro_weak"] = int((~can).sum())
                         winners, cells, child, flesh = winners[can], cells[can], child[can], flesh[can]
                         self.hp[winners] -= flesh
+                        self.weak[winners] = 1.0
                         tank = cfg.max_energy * flesh / FLESH
                         give = np.minimum(self.energy[winners] * cfg.child_frac, tank)
                     else:
@@ -350,14 +374,15 @@ class Life:
             if cfg.body_mode:
                 # 에너지가 바닥나면 제 살을 태워 버틴다. 태어날 때의 절반 밑으로 줄면 죽는다.
                 short = np.clip(-self.energy, 0.0, None)
-                self.hp -= short / cfg.flesh_energy
+                burn = short / (cfg.flesh_energy * cfg.burn_back)  # 태운 살은 만들 때 쓴 에너지를 다 돌려주지 않는다
+                self.hp -= burn
                 self.energy = np.maximum(self.energy, 0.0)
-                starved = self.hp < 0.5 * self.hp0
+                starved = self.hp < cfg.lean_die * self.frame
                 # 무엇 때문에 죽었나: 이번 스텝에 살을 가장 많이 깎은 것
                 pad = self.n - len(hurt_dry)  # 이번 스텝에 태어난 새끼의 몫
                 hurt_dry, hurt_drown = np.pad(hurt_dry, (0, pad)), np.pad(hurt_drown, (0, pad))
-                why_drown = starved & (hurt_drown > 0) & (hurt_drown >= hurt_dry) & (hurt_drown >= short / cfg.flesh_energy)
-                why_dry = starved & ~why_drown & (hurt_dry > 0) & (hurt_dry >= short / cfg.flesh_energy)
+                why_drown = starved & (hurt_drown > 0) & (hurt_drown >= hurt_dry) & (hurt_drown >= burn)
+                why_dry = starved & ~why_drown & (hurt_dry > 0) & (hurt_dry >= burn)
                 st["deaths_drown"] = int(why_drown.sum())
                 st["deaths_thirst"] = int(why_dry.sum())
             else:
@@ -370,11 +395,14 @@ class Life:
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "walk", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "walk", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
-        if cfg.min_pop > 0 and self.n < cfg.min_pop:
+        if self.seeding and self.n >= cfg.seed_off * cfg.min_pop:
+            self.seeding = False  # 자립했다. 이제부터는 멸종하면 멸종이다.
+            self.seed_off_step = self.step_count
+        if cfg.min_pop > 0 and self.seeding and self.n < cfg.min_pop:
             st["spawned"] = self._spawn_random(cfg.min_pop - self.n)
 
         self.step_count += 1

@@ -1,6 +1,6 @@
 """세계의 기록 파일 (.nurw). Unity의 WorldViewer.cs가 읽는다.
 
-형식 v5 (모두 리틀 엔디언):
+형식 v6 (모두 리틀 엔디언):
   머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수   (4바이트 + int32 5개)
   고정: 지형 그림 1장
   프레임 반복:
@@ -28,7 +28,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 5
+VERSION = 6
 
 
 def _bytes(img) -> bytes:
@@ -38,7 +38,7 @@ def _bytes(img) -> bytes:
 
 
 CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
-# mind (v5부터, 129바이트): 본 것 102개(int8, ±127 = ±1. 다른 주민과 자기 몸 크기는 2를 127로) + 가운데 층 16개(int8) + 행동별 확률 11개(uint8)
+# mind (v5: 129바이트, 본 것 102개 / v6: 130바이트, 본 것 103개 = 살집이 더해짐): 본 것(int8, ±127 = ±1. 다른 주민과 자기 몸 크기는 2를 127로) + 가운데 층 16개(int8) + 행동별 확률 11개(uint8)
 
 
 class PlanetRecorder:

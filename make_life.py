@@ -24,7 +24,8 @@ p.add_argument("--size", type=int, default=256)
 p.add_argument("--plant-years", type=int, default=10, help="주민을 올리기 전에 식물만 키우는 햇수")
 p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수")
 p.add_argument("--pop", type=int, default=300, help="처음 주민 수이자 창세 보충 하한")
-p.add_argument("--frames", type=int, default=40, help="기록할 때 한 해에 남길 프레임 수")
+p.add_argument("--frames", type=int, default=200, help="기록할 때 한 해에 남길 그림 수 (200 = 10턴마다)")
+p.add_argument("--resume", default="", help="저장해 둔 세계와 주민(state.pkl)에서 이어서 돌린다")
 p.add_argument("--no-record", action="store_true", help="Unity용 기록을 남기지 않는다")
 p.add_argument("--record-years", type=float, default=2.0, help="마지막 몇 해를 기록할지")
 p.add_argument("--no-body", action="store_true", help="몸과 성장을 끈다 (첫 판과 비교용)")
@@ -60,6 +61,11 @@ if island.any():
 print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}, 흙의 양분 {w.nutr[land].mean():.2f}", flush=True)
 
 life = Life(w, LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy))
+if a.resume:
+    w, life = pickle.loads(Path(a.resume).read_bytes())
+    land = w.land
+    island = getattr(w, "island", np.zeros_like(land))
+    print(f"이어서 돌림: {a.resume} ({w.t / year:.1f}년째, 주민 {life.n}마리)", flush=True)
 rec = None
 if not a.no_record:
     from nuri.planet_replay import PlanetRecorder
@@ -98,6 +104,8 @@ for step in range(1, a.years * year + 1):
             "swim_gene": float(life.genome[:, G_SWIM].mean()) if life.n else 0.0,
             "swim_p95": float(np.quantile(life.genome[:, G_SWIM], 0.95)) if life.n else 0.0,
             "wet": float(life.wet.mean()) if life.n else 0.0,
+            "seeding": bool(life.seeding),
+            "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None,
             "speed_gene": float(life.genome[:, G_SPEED].mean()) if life.n else 0.0,
             "stride": float((life.genome[:, G_SPEED] * life.body() ** (1 / 3)).clip(max=1).mean()) if life.n else 0.0,
             "lifespan": acc["age_at_death"] / max(acc["deaths_starve"] + acc["deaths_age"], 1),
@@ -143,5 +151,8 @@ if rec:
 img = pic.view(w)
 img[life.y, life.x] = (255, 40, 200)
 pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
+(out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
+if life.seed_off_step >= 0:
+    print(f"창세 보충이 꺼진 때: 주민을 올린 뒤 {life.seed_off_step / year:.2f}년")
 (out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"끝: {time.time() - t0:.0f}초 → {out}")

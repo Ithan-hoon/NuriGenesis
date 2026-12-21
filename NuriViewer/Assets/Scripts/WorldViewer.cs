@@ -31,7 +31,9 @@ public class WorldViewer : MonoBehaviour
     const string PrefKey = "nuri_world_path";
     const int FileHead = 4 + 5 * 4;
     int creatureSize = 16;
-    const int MindSize = 129;   // 본 것 102 + 가운데 층 16 + 행동별 확률 11
+    int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
+    int MindSize { get { return nIn + 27; } }   // 본 것 + 가운데 층 16 + 행동별 확률 11
+    const int MaxMind = 140;
 
     // 한 프레임의 주민들
     class Crowd
@@ -52,14 +54,14 @@ public class WorldViewer : MonoBehaviour
             id = new int[cap]; x = new float[cap]; y = new float[cap]; body = new float[cap];
             action = new byte[cap]; energy = new byte[cap]; gen = new int[cap];
             wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap];
-            mind = new byte[cap * MindSize];
+            mind = new byte[cap * MaxMind];
         }
     }
 
     string path;
     string runsRoot;
     readonly List<string> runs = new List<string>();   // runs 폴더에서 찾은 기록들
-    Vector2 runsScroll;
+    Vector2 runsScroll, panelScroll;
     string error = "";
     FileStream fs;
     int version, width, height, every, year, frameHead;
@@ -177,7 +179,8 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 5) throw new Exception("모르는 형식 버전: " + version);
+            if (version < 2 || version > 6) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 6 ? 103 : 102;
             creatureSize = version >= 5 ? 20 + MindSize : version >= 4 ? 20 : 16;
             frameHead = version == 2 ? 12 : 16;
             width = BitConverter.ToInt32(head, 8);
@@ -429,7 +432,7 @@ public class WorldViewer : MonoBehaviour
         float x0 = 8f, y0 = side - 300f;
         Fill(new Rect(x0, y0, 410f, 292f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), "이 주민이 지금 보는 것  (가운데 흰 점 = 자기 자리, 위 = 북)");
+        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), "이 주민이 움직이기 전에 본 것  (흰 점 = 자기 자리, 위 = 북)");
 
         var dark = new Color(0.16f, 0.16f, 0.17f);
         string[] names = { "식물", "다른 주민", "높낮이", "물" };
@@ -456,15 +459,17 @@ public class WorldViewer : MonoBehaviour
 
         // 자기 몸
         float by = y0 + 142f;
-        string[] me = { "에너지", "몸 크기", "물기" };
-        for (int k = 0; k < 3; k++)
+        string[] me = { "에너지", "몸 크기", "물기", "살집" };   // 살집: 가득 = 뼈대만큼 참, 빈 것 = 죽는 선
+        int meCount = nIn - 99;
+        float meStep = 396f / meCount;
+        for (int k = 0; k < meCount; k++)
         {
             float v = Mathf.Clamp01((sbyte)now.mind[b + 99 + k] / 127f);
-            float bx = x0 + 10f + k * 133f;
+            float bx = x0 + 10f + k * meStep;
             GUI.color = Color.white;
             GUI.Label(new Rect(bx, by, 52f, 22f), me[k]);
-            Fill(new Rect(bx + 54f, by + 6f, 68f, 10f), dark);
-            Fill(new Rect(bx + 54f, by + 6f, 68f * v, 10f), new Color(0.9f, 0.9f, 0.9f));
+            Fill(new Rect(bx + 50f, by + 6f, meStep - 60f, 10f), dark);
+            Fill(new Rect(bx + 50f, by + 6f, (meStep - 60f) * v, 10f), k == 3 && v < 0.25f ? new Color(1f, 0.35f, 0.3f) : new Color(0.9f, 0.9f, 0.9f));
         }
 
         // 가운데 층 16개
@@ -473,7 +478,7 @@ public class WorldViewer : MonoBehaviour
         GUI.Label(new Rect(x0 + 10f, hy, 80f, 22f), "가운데 층");
         for (int k = 0; k < 16; k++)
         {
-            float v = (sbyte)now.mind[b + 102 + k] / 127f;
+            float v = (sbyte)now.mind[b + nIn + k] / 127f;
             Color c = v >= 0f ? Color.Lerp(dark, new Color(0.75f, 0.55f, 1f), v) : Color.Lerp(dark, new Color(0.2f, 0.8f, 0.7f), -v);
             Fill(new Rect(x0 + 92f + k * 19f, hy + 3f, 17f, 17f), c);
         }
@@ -487,7 +492,7 @@ public class WorldViewer : MonoBehaviour
         float walk = 0f;
         for (int a = 0; a < 8; a++)
         {
-            float p = now.mind[b + 118 + a] / 255f;
+            float p = now.mind[b + nIn + 16 + a] / 255f;
             walk += p;
             var r = new Rect(x0 + 62f + (dx[a] + 1) * 26f, ay + 4f + (dy[a] + 1) * 26f, 24f, 24f);
             if (chosen == a) Fill(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), Color.yellow);
@@ -498,7 +503,7 @@ public class WorldViewer : MonoBehaviour
         string[] rest = { "입에 넣기", "쉬기", "번식" };
         for (int k = 0; k < 3; k++)
         {
-            float p = now.mind[b + 126 + k] / 255f;
+            float p = now.mind[b + nIn + 24 + k] / 255f;
             float ry = ay + 6f + k * 26f;
             GUI.color = Color.white;
             GUI.Label(new Rect(x0 + 152f, ry - 3f, 70f, 22f), rest[k]);
@@ -606,6 +611,8 @@ public class WorldViewer : MonoBehaviour
 
         // ---- 패널
         GUILayout.BeginArea(new Rect(panelX, pad, panelW, Screen.height - 2 * pad));
+        panelScroll = GUILayout.BeginScrollView(panelScroll, false, true);   // 창이 낮아도 아래 내용을 굴려서 볼 수 있게
+        GUILayout.BeginVertical(GUILayout.Width(panelW - 26f));   // 세로 막대 자리를 빼고 그린다 (가로로 잘리지 않게)
         GUILayout.Label("누리 — 세계");
         // ---- 기록 고르기 (맨 위에 둔다: 아래 내용이 길어져도 밀려나지 않게)
         GUILayout.BeginHorizontal();
@@ -637,7 +644,7 @@ public class WorldViewer : MonoBehaviour
             float prev = Mathf.Sin(2f * Mathf.PI * (step - 10) / Mathf.Max(1, year));
             GUILayout.Label(string.Format("{0:0.00}년째  (스텝 {1})", yearNow, step));
             GUILayout.Label("북쪽: " + SeasonName(season, prev) + "   /   남쪽: " + SeasonName(-season, -prev));
-            if (version >= 3) GUILayout.Label("주민 " + now.n + "마리");
+            if (version >= 3) GUILayout.Label("주민 " + now.n + "마리   (기록 형식 v" + version + ")");
             GUILayout.Space(6);
 
             GUILayout.Label(string.Format("프레임 {0} / {1}", (int)pos + 1, frameCount));
@@ -684,6 +691,8 @@ public class WorldViewer : MonoBehaviour
                 int a = now.action[selIndex];
                 string act = a == 255 ? "방금 태어남" : (a < ActionNames.Length ? ActionNames[a] : "?");
                 GUILayout.Label("따라가는 주민  #" + now.id[selIndex]);
+                if (version >= 5) GUILayout.Label("뇌 화면은 지도 왼쪽 아래에 있다");
+                else GUILayout.Label("이 기록에는 뇌 정보가 없다 (v5부터).\n목록에서 life/seed1 을 열 것");
                 GUILayout.Label(string.Format("몸 크기 {0:0.00}", now.body[selIndex]));
                 GUILayout.Label(string.Format("에너지 {0:0}%", now.energy[selIndex] / 255f * 100f));
                 if (version >= 4)
@@ -715,6 +724,8 @@ public class WorldViewer : MonoBehaviour
         }
         GUILayout.FlexibleSpace();
         GUILayout.Label("Tab = 옛 주민 뷰어와 바꾸기");
+        GUILayout.EndVertical();
+        GUILayout.EndScrollView();
         GUILayout.EndArea();
     }
 }
