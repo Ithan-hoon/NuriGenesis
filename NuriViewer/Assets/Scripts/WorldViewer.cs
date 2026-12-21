@@ -43,7 +43,7 @@ public class WorldViewer : MonoBehaviour
         public int n;
         public int[] id = new int[0];
         public float[] x = new float[0], y = new float[0], body = new float[0];
-        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0], nose = new byte[0], scent = new byte[0], meat = new byte[0];
+        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0], nose = new byte[0], scent = new byte[0], meat = new byte[0], fur = new byte[0], feel = new byte[0];
         public int[] gen = new int[0];
         public byte[] mind = new byte[0];
         public readonly Dictionary<int, int> index = new Dictionary<int, int>();
@@ -55,7 +55,7 @@ public class WorldViewer : MonoBehaviour
             int cap = Mathf.Max(count, id.Length * 2);
             id = new int[cap]; x = new float[cap]; y = new float[cap]; body = new float[cap];
             action = new byte[cap]; energy = new byte[cap]; gen = new int[cap];
-            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap]; nose = new byte[cap]; scent = new byte[cap]; meat = new byte[cap];
+            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap]; nose = new byte[cap]; scent = new byte[cap]; meat = new byte[cap]; fur = new byte[cap]; feel = new byte[cap];
             mind = new byte[cap * MaxMind];
         }
     }
@@ -183,10 +183,10 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 9) throw new Exception("모르는 형식 버전: " + version);
-            nIn = version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
+            if (version < 2 || version > 10) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
-            mindAt = version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
+            mindAt = version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
             creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
             frameHead = version == 2 ? 12 : 16;
             width = BitConverter.ToInt32(head, 8);
@@ -310,6 +310,7 @@ public class WorldViewer : MonoBehaviour
             else { c.wet[i] = 255; c.swim[i] = 0; c.water[i] = 0; c.speed[i] = 0; }
             if (version >= 8) { c.face[i] = raw[o + 20]; c.fov[i] = raw[o + 21]; } else { c.face[i] = 255; c.fov[i] = 0; }
             if (version >= 9) { c.nose[i] = raw[o + 22]; c.scent[i] = raw[o + 23]; c.meat[i] = raw[o + 24]; }
+            if (version >= 10) { c.fur[i] = raw[o + 25]; c.feel[i] = raw[o + 26]; }
             if (version >= 5) Buffer.BlockCopy(raw, o + mindAt, c.mind, i * MindSize, MindSize);
             c.index[c.id[i]] = i;
         }
@@ -501,7 +502,7 @@ public class WorldViewer : MonoBehaviour
     void DrawBrain8(int i, float side)
     {
         int b = i * MindSize;
-        float x0 = 8f, y0 = side - 318f;
+        float x0 = 8f, y0 = side - 348f;
         Fill(new Rect(x0, y0, 410f, 310f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
         GUI.color = Color.white;
         GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), string.Format("움직이기 전에 눈으로 본 것  (흰 점 = 자기, 위 = 향한 쪽)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
@@ -572,6 +573,18 @@ public class WorldViewer : MonoBehaviour
                     Fill(new Rect(sx + 82f + (FaceX[d] + 1) * 21f, cy + 20f + (FaceY[d] + 1) * 21f, 20f, 20f), Color.Lerp(dark, sc2[g], Mathf.Sqrt(v)));
                 }
                 Fill(new Rect(sx + 82f + 21f + 8f, cy + 20f + 21f + 8f, 4f, 4f), Color.white);
+            }
+            if (version >= 10)
+            {
+                // 춥다/덥다: 가운데가 편함, 왼쪽 파랑 = 춥다, 오른쪽 빨강 = 덥다
+                float fv = (sbyte)now.mind[b + 130] / 127f;
+                Fill(new Rect(sx, y0 + 314f, 150f, 26f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
+                GUI.color = Color.white;
+                GUI.Label(new Rect(sx + 8f, y0 + 316f, 60f, 22f), fv < -0.02f ? "춥다" : fv > 0.02f ? "덥다" : "편하다");
+                Fill(new Rect(sx + 60f, y0 + 322f, 80f, 10f), dark);
+                if (fv < 0f) Fill(new Rect(sx + 100f + 40f * fv, y0 + 322f, -40f * fv, 10f), new Color(0.35f, 0.6f, 1f));
+                else Fill(new Rect(sx + 100f, y0 + 322f, 40f * fv, 10f), new Color(1f, 0.4f, 0.3f));
+                Fill(new Rect(sx + 99f, y0 + 320f, 2f, 14f), Color.white);
             }
         }
         // 고르는 것. 노란 테두리 = 실제로 고른 것.
@@ -868,6 +881,11 @@ public class WorldViewer : MonoBehaviour
                     }
                     if (version >= 8) GUILayout.Label(string.Format("시야각 {0:0}도  (볼 수 있는 거리 {1:0.0}칸)", now.fov[selIndex] / 255f * 360f, Mathf.Sqrt(50f / Mathf.Max(now.fov[selIndex] / 255f * 2f * Mathf.PI, 0.01f))));
                     if (version >= 9) GUILayout.Label(string.Format("후각 {0:0.00}   지금 냄새의 세기 {1:0.00}\n(물에 들어가면 씻기고 뭍에서 다시 밴다)\n몸에서 나는 살 냄새 {2:0}%", now.nose[selIndex] / 255f * 3f, now.scent[selIndex] / 255f * 3f, now.meat[selIndex] / 255f * 100f));
+                    if (version >= 10)
+                    {
+                        float fl = (sbyte)now.feel[selIndex] / 127f;
+                        GUILayout.Label(string.Format("털의 두께 {0:0.00}\n지금: {1}", now.fur[selIndex] / 255f * 2f, fl < -0.02f ? string.Format("춥다 (편한 기온보다 {0:0}도 낮다)", -fl * 10f) : fl > 0.02f ? string.Format("덥다 (편한 기온보다 {0:0}도 높다)", fl * 10f) : "편하다"));
+                    }
                     int wq = now.water[selIndex] & 3;
                     if ((now.water[selIndex] & 4) != 0) GUILayout.Label("방금 물렸다!");
                     GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));

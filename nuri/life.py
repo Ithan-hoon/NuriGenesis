@@ -29,6 +29,9 @@
   세 가지가 따로 들어온다: 냄새의 세기, 그 가운데 낯선 냄새(몸 냄새 표식이 나와 다른 정도), 살 냄새(최근에 남의 살을 먹은 주민에게서 난다).
   물에 들어가면 몸에 밴 냄새가 씻긴다 (살 냄새도). 뭍으로 나오면 시간이 지나며 다시 밴다.
   좋은 코는 유지비가 든다. 타고난 것보다 냄새를 죽이는 데도 유지비가 든다.
+- 추위와 더위: 몸에는 견디기 편한 기온의 띠가 있다 (폭 20도). 털(유전자)이 두꺼우면 띠가 추운 쪽으로 내려가고, 몸이 크면 열이 덜 빠져서 또 내려간다.
+  띠보다 추우면 몸을 데우느라 유지비가 늘고, 더우면 물기가 빨리 마른다. 띠에서 10도 넘게 벗어나면 살이 깎인다.
+  주민은 지금 제 몸이 추운지 더운지만 느낀다 (입력 1개). 다른 곳의 기온은 모른다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -65,7 +68,7 @@ SMELL_D2 = (SMELL_OX**2 + SMELL_OY**2).astype(np.float64)
 SMELL_DIR = np.rint(np.arctan2(SMELL_OX, -SMELL_OY) / (np.pi / 4.0)).astype(np.int64) % 8  # 그 칸이 있는 쪽 (0 = 북, 시계 방향)
 N_SMELL = 3 * 8  # 8방향 × (냄새의 세기, 낯선 냄새, 살 냄새)
 N_MARK = 4  # 몸 냄새 표식의 숫자 개수
-N_IN = 4 * N_EYE + 2 + 4 + N_SMELL  # 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
+N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1  # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
 N_HID = 16
 N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_ACTIONS + N_ACTIONS
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
@@ -76,7 +79,8 @@ G_FOV = N_BRAIN + 4  # 시야각 (도)
 G_NOSE = N_BRAIN + 5  # 후각 지수 (1 = 기준)
 G_SCENT = N_BRAIN + 6  # 냄새의 세기 (1 = 타고난 그대로)
 G_MARK = N_BRAIN + 7  # 몸 냄새 표식 (기능 없는 숫자 N_MARK개)
-N_PARAMS = N_BRAIN + 7 + N_MARK
+G_FUR = N_BRAIN + 7 + N_MARK  # 털의 두께 (0 = 맨몸)
+N_PARAMS = N_BRAIN + 8 + N_MARK
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
@@ -145,6 +149,16 @@ class LifeConfig:
     reek: int = 50  # 뭍에서 냄새가 다 돌아오는 데 걸리는 턴
     mut_nose: float = 0.05
     mut_scent: float = 0.05
+    # 추위와 더위 (수치는 잠정)
+    comfy_low: float = 10.0  # 맨몸에 몸 크기 1인 주민이 편한 가장 낮은 기온 (도)
+    comfy_width: float = 20.0  # 편한 띠의 폭 (도)
+    fur_warm: float = 20.0  # 털 1이 띠를 내리는 정도 (도)
+    size_warm: float = 8.0  # 몸 크기가 띠를 내리는 정도 (도, 몸 크기의 세제곱근 − 1 에 곱한다)
+    cold_cost: float = 1.0  # 띠보다 10도 추울 때 유지비가 느는 비율
+    heat_thirst: float = 1.0  # 띠보다 10도 더울 때 물기가 더 빨리 마르는 비율
+    temp_hurt: float = 0.01  # 띠에서 10도 넘게 벗어난 뒤 10도마다 턴당 잃는 살의 비율
+    first_fur: float = 0.3
+    mut_fur: float = 0.03
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
@@ -255,6 +269,7 @@ class Life:
         genome[:, G_SPEED] = 1.0
         genome[:, G_FOV] = cfg.first_fov
         genome[:, G_NOSE] = 1.0
+        genome[:, G_FUR] = cfg.first_fur
         genome[:, G_SCENT] = 1.0
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
         self._append(cells % self.W, cells // self.W, np.full(k, cfg.init_energy), np.zeros(k, dtype=np.int64), genome, np.full(k, FLESH))
@@ -316,7 +331,15 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body)], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None]], axis=1).astype(np.float32)
+
+    def feel(self, body=None):
+        """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
+        cfg = self.cfg
+        body = self.body() if body is None else body
+        low = cfg.comfy_low - cfg.fur_warm * self.genome[:, G_FUR] - cfg.size_warm * (body ** (1.0 / 3.0) - 1.0)
+        t = self.p.temp[self.y, self.x]
+        return np.clip(low - t, 0.0, None) / 10.0, np.clip(t - low - cfg.comfy_width, 0.0, None) / 10.0
 
     def meat_smell(self, body=None) -> np.ndarray:
         """살 냄새 (0~1): 최근에 먹은 남의 살이 제 통의 얼마만큼인가."""
@@ -362,7 +385,7 @@ class Life:
     def step(self) -> dict:
         cfg, p = self.cfg, self.p
         W, H = self.W, self.H
-        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0}
+        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0}
         counts = np.zeros(N_ACTIONS, dtype=np.int64)
 
         if self.n > 0:
@@ -374,8 +397,9 @@ class Life:
             body = self.body()
             swim = self.genome[:, G_SWIM].astype(np.float64)
             self.weak = np.maximum(self.weak - 1.0 / cfg.recov, 0.0)
+            cold, heat = self.feel(body)
             self.meat *= cfg.meat_fade
-            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
+            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
             depth = self.depth()
             legs = cfg.wade_depth * body ** (1.0 / 3.0)  # 걸어서 건널 수 있는 깊이
             ground = np.maximum(p.elev, 0.0)
@@ -449,7 +473,9 @@ class Life:
 
             # 목마름과 물에 빠짐: 살이 깎인다
             hot = 1.0 + np.clip(p.temp[self.y, self.x] - 20.0, 0.0, None) / 15.0
-            self.wet = np.clip(self.wet - cfg.thirst * hot, 0.0, 1.0)
+            self.wet = np.clip(self.wet - cfg.thirst * hot * (1.0 + cfg.heat_thirst * heat), 0.0, 1.0)
+            hurt_temp = cfg.temp_hurt * self.hp * (np.clip(cold - 1.0, 0.0, None) + np.clip(heat - 1.0, 0.0, None))
+            self.hp -= hurt_temp
             hurt_dry = np.where(self.wet <= 0.0, cfg.dry * self.hp, 0.0)
             here = depth[self.y, self.x]
             deep = here > legs
@@ -490,6 +516,7 @@ class Life:
                         child[:, G_SIZE] = np.clip(self.genome[winners, G_SIZE] * np.exp(self.rng.standard_normal(k) * cfg.mut_size), 0.01, 100.0)
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
+                        child[:, G_FUR] = np.clip(self.genome[winners, G_FUR] + self.rng.standard_normal(k) * cfg.mut_fur, 0.0, 2.0)
                         child[:, G_NOSE] = np.clip(self.genome[winners, G_NOSE] * np.exp(self.rng.standard_normal(k) * cfg.mut_nose), 0.01, 3.0)
                         child[:, G_SCENT] = np.clip(self.genome[winners, G_SCENT] * np.exp(self.rng.standard_normal(k) * cfg.mut_scent), 0.05, 3.0)
                         child[:, G_FOV] = np.clip(self.genome[winners, G_FOV] + self.rng.standard_normal(k) * cfg.mut_fov, cfg.fov_min, 360.0)
@@ -526,6 +553,8 @@ class Life:
                 # 무엇 때문에 죽었나: 이번 스텝에 살을 가장 많이 깎은 것
                 pad = self.n - len(hurt_dry)  # 이번 스텝에 태어난 새끼의 몫
                 hurt_dry, hurt_drown, hurt_bite = np.pad(hurt_dry, (0, pad)), np.pad(hurt_drown, (0, pad)), np.pad(hurt_bite, (0, pad))
+                hurt_temp = np.pad(hurt_temp, (0, pad))
+                st["deaths_temp"] = int((starved & (hurt_temp > 0) & (hurt_temp >= hurt_bite) & (hurt_temp >= hurt_drown) & (hurt_temp >= hurt_dry) & (hurt_temp >= burn)).sum())
                 why_bite = starved & (hurt_bite > 0) & (hurt_bite >= hurt_drown) & (hurt_bite >= hurt_dry) & (hurt_bite >= burn)
                 st["deaths_bitten"] = int(why_bite.sum())
                 why_drown = starved & (hurt_drown > 0) & (hurt_drown >= hurt_dry) & (hurt_drown >= burn)
