@@ -483,7 +483,7 @@ public class WorldViewer : MonoBehaviour
         float x0 = 8f, y0 = side - 318f;
         Fill(new Rect(x0, y0, 410f, 310f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), string.Format("움직이기 전에 눈으로 본 것  (아래 = 바로 앞, 위 = 먼 곳)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
+        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), string.Format("움직이기 전에 눈으로 본 것  (흰 점 = 자기, 위 = 향한 쪽)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
         var dark = new Color(0.16f, 0.16f, 0.17f);
         string[] names = { "식물", "다른 주민", "높낮이", "물" };
         for (int g = 0; g < 4; g++)
@@ -491,6 +491,12 @@ public class WorldViewer : MonoBehaviour
             float gx = x0 + 10f + g * 100f, gy = y0 + 50f;
             GUI.color = Color.white;
             GUI.Label(new Rect(gx, y0 + 27f, 98f, 22f), names[g]);
+            float fovR = Mathf.Max(now.fov[i] / 255f * 2f * Mathf.PI, 0.01f);
+            float reach = Mathf.Max(1f, Mathf.Sqrt(50f / fovR));
+            bool wide = fovR > Mathf.PI * 1.05f;   // 반 바퀴보다 넓게 보면 자기 자리를 가운데에 둔다
+            float sc = wide ? 38f / reach : Mathf.Min(74f / reach, 40f / (reach * Mathf.Sin(Mathf.Min(0.4f * fovR, Mathf.PI / 2f))));
+            float cs = Mathf.Clamp(sc * 0.9f, 5f, 15f);
+            float ox = gx + 44f, oy = wide ? gy + 42f : gy + 80f;
             for (int k = 0; k < 25; k++)
             {
                 float v = (sbyte)now.mind[b + g * 25 + k] / 127f * (g == 1 ? 2f : 1f);
@@ -499,8 +505,11 @@ public class WorldViewer : MonoBehaviour
                 else if (g == 1) c = v <= 0f ? dark : Color.Lerp(new Color(0.5f, 0.2f, 0.4f), new Color(1f, 0.55f, 0.95f), Mathf.Clamp01(v));
                 else if (g == 2) c = v >= 0f ? Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(1f, 0.55f, 0.15f), v) : Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(0.15f, 0.3f, 0.5f), -v);
                 else c = Color.Lerp(dark, new Color(0.25f, 0.6f, 1f), v);
-                Fill(new Rect(gx + (k % 5) * 17f, gy + (4 - k / 5) * 17f, 16f, 16f), c);
+                // 실제 시야각대로 펼친 부채꼴 위에 그린다 (위 = 향한 쪽)
+                float rel = fovR * ((k % 5 + 0.5f) / 5f - 0.5f), dist = 1f + (reach - 1f) * (k / 5) / 4f;
+                Fill(new Rect(ox + dist * sc * Mathf.Sin(rel) - cs / 2f, oy - dist * sc * Mathf.Cos(rel) - cs / 2f, cs, cs), c);
             }
+            Fill(new Rect(ox - 2f, oy - 2f, 4f, 4f), Color.white);
         }
         string[] me = { "발밑 식물", "발밑 물", "에너지", "몸 크기", "물기", "살집" };
         Color[] mc = { new Color(0.25f, 0.85f, 0.25f), new Color(0.25f, 0.6f, 1f), Color.white, Color.white, Color.white, Color.white };
