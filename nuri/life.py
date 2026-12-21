@@ -27,6 +27,7 @@
 - 냄새: 몸에서는 냄새가 난다. 세기 = 몸의 겉넓이(몸 크기의 2/3 제곱) × 냄새 유전자. 거리의 제곱으로 옅어진다.
   코는 사방을 맡지만 어느 쪽에서 얼마나 나는지만 안다 (향한 쪽을 기준으로 8방향). 맡는 값 = 그 자리에 닿은 냄새 × 후각 지수(유전자).
   세 가지가 따로 들어온다: 냄새의 세기, 그 가운데 낯선 냄새(몸 냄새 표식이 나와 다른 정도), 살 냄새(최근에 남의 살을 먹은 주민에게서 난다).
+  물에 들어가면 몸에 밴 냄새가 씻긴다 (살 냄새도). 뭍으로 나오면 시간이 지나며 다시 밴다.
   좋은 코는 유지비가 든다. 타고난 것보다 냄새를 죽이는 데도 유지비가 든다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
@@ -139,6 +140,9 @@ class LifeConfig:
     hide_keep: float = 0.3  # 냄새를 타고난 것보다 죽이는 데 드는 유지비 (다 죽이면 이만큼 배)
     meat_fade: float = 0.98  # 살 냄새가 턴마다 남는 비율 (35턴쯤에 절반)
     mark_far: float = 1.0  # 몸 냄새 표식이 이만큼 다르면 완전히 낯선 냄새
+    wash: float = 0.2  # 물속에 있는 턴마다 몸에 밴 냄새가 이 비율만큼 씻긴다
+    wash_floor: float = 0.2  # 아무리 씻겨도 남는 냄새 (타고난 것에 대한 비율)
+    reek: int = 50  # 뭍에서 냄새가 다 돌아오는 데 걸리는 턴
     mut_nose: float = 0.05
     mut_scent: float = 0.05
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
@@ -176,6 +180,7 @@ class Life:
         self.weak = np.zeros(0)  # 출산 후 약해진 정도 (1 → 0)
         self.bitten = np.zeros(0, dtype=bool)  # 지난 턴에 물렸나
         self.meat = np.zeros(0)  # 최근에 먹은 남의 살 (에너지로. 턴마다 옅어진다)
+        self.reek = np.zeros(0)  # 몸에 밴 냄새 (1 = 다 뱀, 물에 씻기면 준다)
         self.seeding = True  # 창세 보충이 켜져 있나
         self.seed_off_step = -1
         self.walk = np.zeros(0)  # 다음 칸까지 걸어온 만큼 (0~1)
@@ -211,6 +216,7 @@ class Life:
         self.weak = np.concatenate([self.weak, np.zeros(k)])
         self.bitten = np.concatenate([self.bitten, np.zeros(k, dtype=bool)])
         self.meat = np.concatenate([self.meat, np.zeros(k)])
+        self.reek = np.concatenate([self.reek, np.ones(k)])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
@@ -317,6 +323,11 @@ class Life:
         body = self.body() if body is None else body
         return np.clip(self.meat / (self.cfg.max_energy * np.maximum(body, 1e-9)), 0.0, 1.0)
 
+    def scent(self, body=None) -> np.ndarray:
+        """지금 몸에서 나는 냄새: 겉넓이 × 냄새 유전자 × 몸에 밴 정도."""
+        body = self.body() if body is None else body
+        return self.genome[:, G_SCENT].astype(np.float64) * body ** (2.0 / 3.0) * self.reek
+
     def _smell(self, occ, body) -> np.ndarray:
         """코: 향한 쪽을 기준으로 8방향마다 (냄새의 세기, 낯선 냄새, 살 냄새). 후각 지수를 곱하고 1에서 포화한다."""
         n = self.n
@@ -324,7 +335,7 @@ class Life:
         i, c = np.nonzero(o >= 0)
         j = o[i, c]
         g = self.genome
-        w = g[j, G_SCENT].astype(np.float64) * body[j] ** (2.0 / 3.0) / SMELL_D2[c]  # 겉넓이 × 냄새 유전자, 거리의 제곱으로 옅어진다
+        w = self.scent(body)[j] / SMELL_D2[c]  # 겉넓이 × 냄새 유전자, 거리의 제곱으로 옅어진다
         far = np.clip(np.abs(g[i, G_MARK : G_MARK + N_MARK] - g[j, G_MARK : G_MARK + N_MARK]).mean(axis=1) / self.cfg.mark_far, 0.0, 1.0)
         idx = i * 8 + (SMELL_DIR[c] - self.face[i]) % 8
         nose = g[:, G_NOSE].astype(np.float64)[:, None]
@@ -444,6 +455,10 @@ class Life:
             deep = here > legs
             hurt_drown = np.where(deep, cfg.drown * self.hp * (1.0 - swim) ** 2, 0.0)
             self.hp -= hurt_dry + hurt_drown
+            # 물속에서는 몸에 밴 냄새가 씻기고 (살 냄새도), 뭍에서는 다시 밴다
+            wet_now = here > 0.05
+            self.reek = np.where(wet_now, self.reek - cfg.wash * (self.reek - cfg.wash_floor), np.minimum(self.reek + 1.0 / cfg.reek, 1.0))
+            self.meat = np.where(wet_now, self.meat * (1.0 - cfg.wash), self.meat)
             st["in_deep"] = int(deep.sum())
             st["in_water"] = int((here > 0.05).sum())
 
@@ -527,7 +542,7 @@ class Life:
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 

@@ -73,7 +73,7 @@ class PlanetRecorder:
         rec["speed"] = np.clip(255.0 * life.genome[:, life_mod.G_SPEED] / 3.0, 1, 255)
         rec["face"] = life.face
         rec["nose"] = np.clip(255.0 * life.genome[:, life_mod.G_NOSE] / 3.0, 0, 255)
-        rec["scent"] = np.clip(255.0 * life.genome[:, life_mod.G_SCENT] / 3.0, 0, 255)
+        rec["scent"] = np.clip(255.0 * life.genome[:, life_mod.G_SCENT] * life.reek / 3.0, 0, 255)  # 지금 나는 세기 (유전자 × 몸에 밴 정도)
         rec["meat"] = np.clip(255.0 * life.meat_smell(body), 0, 255)
         rec["fov"] = np.clip(255.0 * life.genome[:, life_mod.G_FOV] / 360.0, 0, 255)
         rec["swim"] = np.clip(255.0 * life.genome[:, life_mod.G_SWIM], 0, 255)

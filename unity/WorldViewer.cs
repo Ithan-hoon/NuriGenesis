@@ -867,7 +867,7 @@ public class WorldViewer : MonoBehaviour
                         GUILayout.Label(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
                     }
                     if (version >= 8) GUILayout.Label(string.Format("시야각 {0:0}도  (볼 수 있는 거리 {1:0.0}칸)", now.fov[selIndex] / 255f * 360f, Mathf.Sqrt(50f / Mathf.Max(now.fov[selIndex] / 255f * 2f * Mathf.PI, 0.01f))));
-                    if (version >= 9) GUILayout.Label(string.Format("후각 {0:0.00}   냄새의 세기 {1:0.00}\n몸에서 나는 살 냄새 {2:0}%", now.nose[selIndex] / 255f * 3f, now.scent[selIndex] / 255f * 3f, now.meat[selIndex] / 255f * 100f));
+                    if (version >= 9) GUILayout.Label(string.Format("후각 {0:0.00}   지금 냄새의 세기 {1:0.00}\n(물에 들어가면 씻기고 뭍에서 다시 밴다)\n몸에서 나는 살 냄새 {2:0}%", now.nose[selIndex] / 255f * 3f, now.scent[selIndex] / 255f * 3f, now.meat[selIndex] / 255f * 100f));
                     int wq = now.water[selIndex] & 3;
                     if ((now.water[selIndex] & 4) != 0) GUILayout.Label("방금 물렸다!");
                     GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));
