@@ -35,7 +35,7 @@ public class WorldViewer : MonoBehaviour
     int mindAt = 20;
     int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
     int MindSize { get { return nIn + 16 + nAct; } }   // 본 것 + 가운데 층 16 + 행동별 확률
-    const int MaxMind = 180;
+    const int MaxMind = 200;
 
     // 한 프레임의 주민들
     class Crowd
@@ -183,8 +183,8 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 12) throw new Exception("모르는 형식 버전: " + version);
-            nIn = version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
+            if (version < 2 || version > 13) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
             mindAt = version >= 11 ? 34 : version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
             creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
@@ -523,7 +523,17 @@ public class WorldViewer : MonoBehaviour
             {
                 float v = (sbyte)now.mind[b + g * 25 + k] / 127f * (g == 1 ? 2f : 1f);
                 Color c;
-                if (g == 0) c = Color.Lerp(dark, new Color(0.25f, 0.85f, 0.25f), v);
+                if (g == 0)
+                {
+                    // 식물: 밝기 = 양, 빛깔 = 그 식물의 색 (v13부터. 누런빛 ~ 풀빛 ~ 푸른빛)
+                    Color leaf = new Color(0.25f, 0.85f, 0.25f);
+                    if (version >= 13)
+                    {
+                        float h = (sbyte)now.mind[b + 147 + k] / 127f;
+                        leaf = h < 0f ? Color.Lerp(new Color(0.25f, 0.85f, 0.25f), new Color(1f, 0.75f, 0.15f), -h) : Color.Lerp(new Color(0.25f, 0.85f, 0.25f), new Color(0.2f, 0.65f, 1f), h);
+                    }
+                    c = Color.Lerp(dark, leaf, v);
+                }
                 else if (g == 1) c = v <= 0f ? dark : Color.Lerp(new Color(0.5f, 0.2f, 0.4f), new Color(1f, 0.55f, 0.95f), Mathf.Clamp01(v));
                 else if (g == 2) c = v >= 0f ? Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(1f, 0.55f, 0.15f), v) : Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(0.15f, 0.3f, 0.5f), -v);
                 else c = Color.Lerp(dark, new Color(0.25f, 0.6f, 1f), v);
