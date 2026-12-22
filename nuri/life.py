@@ -34,6 +34,12 @@
   물속에서는 몸의 열이 빨리 빠져서 8도 더 춥게 느낀다 (더울 때는 시원하고, 추울 때는 더 춥다).
   주민은 지금 제 몸이 추운지 더운지만 느낀다 (입력 1개). 다른 곳의 기온은 모른다.
 - 해초: 얕은 바다에는 해초가 자란다 (nuri/planet.py). 주민에게는 그냥 발밑의 식물이다. 바다는 깊어서 헤엄쳐야 닿는다.
+- 식성: 유전자 하나 (0 = 풀만, 1 = 고기만). 풀에서 건지는 비율 = (1 − 식성)^1.5, 살에서 건지는 비율 = 식성^1.5. 가운데는 둘 다 어중간하다.
+  안 맞는 먹이는 독이 아니라 건지는 것이 없을 뿐이다.
+- 주검: 죽은 몸의 살은 그 칸에 남는다. 턴마다 조금씩 썩어 흙으로 돌아간다. 발밑에 주검이 있으면 입에 넣기는 주검을 먹는다 (없으면 식물).
+  신선한 주검에서는 살 냄새가, 썩은 주검에서는 썩는 냄새가 난다.
+- 독: 세 가지 (살을 깎는 독, 굼뜨게 하는 독, 말리는 독). 먹으면 몸에 쌓이고 턴마다 빠진다. 해는 몸에 든 독의 진하기(독 ÷ 몸 크기)에 비례한다.
+  내성(독마다 유전자 하나)이 높으면 빨리 빠진다. 내성에는 유지비가 든다. 식물은 유전자에 따라 독을 만들고, 썩은 주검에는 말리는 독이 생긴다.
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -70,7 +76,8 @@ SMELL_D2 = (SMELL_OX**2 + SMELL_OY**2).astype(np.float64)
 SMELL_DIR = np.rint(np.arctan2(SMELL_OX, -SMELL_OY) / (np.pi / 4.0)).astype(np.int64) % 8  # 그 칸이 있는 쪽 (0 = 북, 시계 방향)
 N_SMELL = 3 * 8  # 8방향 × (냄새의 세기, 낯선 냄새, 살 냄새)
 N_MARK = 4  # 몸 냄새 표식의 숫자 개수
-N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1  # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
+N_TOX = 3  # 독의 종류: 0 = 살을 깎는 독, 1 = 굼뜨게 하는 독, 2 = 말리는 독
+N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX  # (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
 N_HID = 16
 N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_ACTIONS + N_ACTIONS
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
@@ -82,7 +89,9 @@ G_NOSE = N_BRAIN + 5  # 후각 지수 (1 = 기준)
 G_SCENT = N_BRAIN + 6  # 냄새의 세기 (1 = 타고난 그대로)
 G_MARK = N_BRAIN + 7  # 몸 냄새 표식 (기능 없는 숫자 N_MARK개)
 G_FUR = N_BRAIN + 7 + N_MARK  # 털의 두께 (0 = 맨몸)
-N_PARAMS = N_BRAIN + 8 + N_MARK
+G_DIET = N_BRAIN + 8 + N_MARK  # 식성 (0 = 풀만, 1 = 고기만)
+G_TOL = N_BRAIN + 9 + N_MARK  # 독 내성 (독마다 하나, 0~1)
+N_PARAMS = N_BRAIN + 9 + N_MARK + N_TOX
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
@@ -162,6 +171,20 @@ class LifeConfig:
     wet_cool: float = 8.0  # 물속에 있으면 이만큼 더 춥게 느낀다 (도)
     first_fur: float = 0.3
     mut_fur: float = 0.03
+    # 식성, 주검, 독 (수치는 잠정)
+    diet_exp: float = 1.5  # 건지는 비율 = (식성에 맞는 정도)^이 값. 1보다 크면 가운데가 손해
+    first_diet: float = 0.5  # 창세 주민의 식성 (어느 쪽도 아님)
+    mut_diet: float = 0.03
+    rot_time: float = 150.0  # 주검이 썩는 데 걸리는 턴 (이만큼 지나면 63% 썩음)
+    rot_away: float = 0.005  # 주검이 턴마다 흙으로 돌아가는 비율
+    rot_tox: float = 1.0  # 다 썩은 주검의 말리는 독 (살 한 몸치를 먹을 때 쌓이는 양)
+    plant_tox: float = 0.5  # 독을 가득 만든 식물 1을 먹을 때 쌓이는 양
+    tox_clear: float = 0.02  # 몸에 든 독이 턴마다 빠지는 비율 (내성 0일 때)
+    tol_gain: float = 4.0  # 내성 1이면 이만큼 배로 더 빨리 빠진다
+    tol_keep: float = 0.15  # 내성 1을 갖고 있는 데 드는 유지비 (배, 독마다)
+    tox_flesh: float = 0.02  # 살을 깎는 독: 진하기 1일 때 턴마다 잃는 살의 비율
+    tox_dry: float = 0.02  # 말리는 독: 진하기 1일 때 턴마다 잃는 물기
+    mut_tol: float = 0.03
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
@@ -198,6 +221,10 @@ class Life:
         self.bitten = np.zeros(0, dtype=bool)  # 지난 턴에 물렸나
         self.meat = np.zeros(0)  # 최근에 먹은 남의 살 (에너지로. 턴마다 옅어진다)
         self.reek = np.zeros(0)  # 몸에 밴 냄새 (1 = 다 뱀, 물에 씻기면 준다)
+        self.tox = np.zeros((0, N_TOX))  # 몸에 든 독
+        if not hasattr(planet, "carcass"):
+            planet.carcass = np.zeros(planet.land.shape)  # 칸마다 남은 주검의 살
+            planet.rot = np.zeros(planet.land.shape)  # 그 주검이 썩은 정도 (0~1)
         self.seeding = True  # 창세 보충이 켜져 있나
         self.seed_off_step = -1
         self.walk = np.zeros(0)  # 다음 칸까지 걸어온 만큼 (0~1)
@@ -234,6 +261,7 @@ class Life:
         self.bitten = np.concatenate([self.bitten, np.zeros(k, dtype=bool)])
         self.meat = np.concatenate([self.meat, np.zeros(k)])
         self.reek = np.concatenate([self.reek, np.ones(k)])
+        self.tox = np.concatenate([self.tox, np.zeros((k, N_TOX))])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
@@ -273,6 +301,8 @@ class Life:
         genome[:, G_FOV] = cfg.first_fov
         genome[:, G_NOSE] = 1.0
         genome[:, G_FUR] = cfg.first_fur
+        genome[:, G_DIET] = cfg.first_diet
+        genome[:, G_TOL : G_TOL + N_TOX] = 0.0
         genome[:, G_SCENT] = 1.0
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
         self._append(cells % self.W, cells // self.W, np.full(k, cfg.init_energy), np.zeros(k, dtype=np.int64), genome, np.full(k, FLESH))
@@ -334,7 +364,7 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None]], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None], np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0)], axis=1).astype(np.float32)
 
     def feel(self, body=None):
         """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
@@ -366,6 +396,13 @@ class Life:
         idx = i * 8 + (SMELL_DIR[c] - self.face[i]) % 8
         nose = g[:, G_NOSE].astype(np.float64)[:, None]
         out = [np.bincount(idx, weights=v, minlength=n * 8).reshape(n, 8) for v in (w, w * far, w * self.meat_smell(body)[j])]
+        # 주검의 냄새: 신선한 것은 살 냄새에 더해지고, 썩은 것은 썩는 냄새로 따로 온다
+        ys, xs = (self.y[:, None] + SMELL_OY[None, :]) % self.H, (self.x[:, None] + SMELL_OX[None, :]) % self.W
+        s = (self.p.carcass[ys, xs] / FLESH) ** (2.0 / 3.0) / SMELL_D2[None, :]
+        r = self.p.rot[ys, xs]
+        di = (np.arange(n)[:, None] * 8 + (SMELL_DIR[None, :] - self.face[:, None]) % 8).ravel()
+        out[2] = out[2] + np.bincount(di, weights=(s * (1.0 - r)).ravel(), minlength=n * 8).reshape(n, 8)
+        self._rot_smell = np.tanh(nose * np.bincount(di, weights=(s * r).ravel(), minlength=n * 8).reshape(n, 8))
         return np.concatenate([np.tanh(nose * v) for v in out], axis=1)
 
     def _think(self, inp) -> np.ndarray:
@@ -388,7 +425,7 @@ class Life:
     def step(self) -> dict:
         cfg, p = self.cfg, self.p
         W, H = self.W, self.H
-        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0}
+        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0, "deaths_tox": 0, "carrion": 0.0}
         counts = np.zeros(N_ACTIONS, dtype=np.int64)
 
         if self.n > 0:
@@ -401,8 +438,13 @@ class Life:
             swim = self.genome[:, G_SWIM].astype(np.float64)
             self.weak = np.maximum(self.weak - 1.0 / cfg.recov, 0.0)
             cold, heat = self.feel(body)
+            diet = np.clip(self.genome[:, G_DIET].astype(np.float64), 0.0, 1.0)
+            eff_plant, eff_meat = (1.0 - diet) ** cfg.diet_exp, diet**cfg.diet_exp
+            tol = self.genome[:, G_TOL : G_TOL + N_TOX].astype(np.float64)
+            conc = self.tox / np.maximum(body, 1e-9)[:, None]  # 몸에 든 독의 진하기
+            numb = 1.0 - np.clip(conc[:, 1], 0.0, 0.9)  # 굼뜨게 하는 독: 걸음과 무는 힘이 준다
             self.meat *= cfg.meat_fade
-            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
+            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.tol_keep * tol.sum(axis=1)) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
             depth = self.depth()
             legs = cfg.wade_depth * body ** (1.0 / 3.0)  # 걸어서 건널 수 있는 깊이
             ground = np.maximum(p.elev, 0.0)
@@ -426,7 +468,7 @@ class Life:
                 speed = self.genome[movers, G_SPEED].astype(np.float64)
                 self.energy[movers] -= cfg.cost_move * np.where(DIAGONAL[d], cfg.diag_factor, 1.0) * effort * body[movers] * speed**2
                 # 보폭만큼 걸어 나간다. 한 칸을 다 걸어야 옮겨 간다.
-                self.walk[movers] = np.minimum(self.walk[movers] + speed * body[movers] ** (1.0 / 3.0) * (1.0 - cfg.weak_slow * self.weak[movers]), 1.0)
+                self.walk[movers] = np.minimum(self.walk[movers] + speed * body[movers] ** (1.0 / 3.0) * (1.0 - cfg.weak_slow * self.weak[movers]) * numb[movers], 1.0)
                 ready = self.walk[movers] >= 1.0
                 st["blocked_moves"] = int((wall & ready).sum())
                 st["steps_ready"] = int(ready.sum())
@@ -444,9 +486,21 @@ class Life:
                 fresh = p.land[ey, ex] & (p.water[ey, ex] > 0.02)
                 self.wet[eaters] = np.where(fresh, 1.0, self.wet[eaters])
                 st["drinks"] = int(fresh.sum())
-                amt = np.minimum(p.plant[ey, ex], cfg.bite * body[eaters])  # 몸이 크면 한 입도 크다
+                # 발밑에 주검이 있으면 주검을 먹는다 (식물은 그대로 둔다)
+                on_carc = p.carcass[ey, ex] > 0.05
+                take = np.where(on_carc, np.minimum(p.carcass[ey, ex], cfg.bite_flesh * self.hp[eaters]), 0.0)
+                p.carcass[ey, ex] -= take
+                gain = take * cfg.flesh_energy * cfg.meat_back * eff_meat[eaters]
+                self.energy[eaters] += gain
+                self.meat[eaters] += gain
+                self.tox[eaters, 2] += take / FLESH * p.rot[ey, ex] * cfg.rot_tox
+                st["carrion"] = float(take.sum())
+                amt = np.where(on_carc, 0.0, np.minimum(p.plant[ey, ex], cfg.bite * body[eaters]))  # 몸이 크면 한 입도 크다
+                pg = p.gene[ey, ex]
+                kind = np.clip(pg[:, 6].astype(np.int64), 0, N_TOX - 1)
+                np.add.at(self.tox, (eaters, kind), amt * np.clip(pg[:, 5], 0.0, 1.0) * cfg.plant_tox)
                 p.plant[ey, ex] -= amt
-                self.energy[eaters] += amt * cfg.plant_energy - cfg.cost_mouth
+                self.energy[eaters] += amt * cfg.plant_energy * eff_plant[eaters] - cfg.cost_mouth
                 self.gut[eaters] += amt * p.cfg.nutr_body
                 self.wet[eaters] = np.minimum(1.0, self.wet[eaters] + amt * cfg.plant_water)
                 st["ate"] = float(amt.sum())
@@ -462,11 +516,11 @@ class Life:
                 hit = target >= 0
                 bi, tg = biters[hit], target[hit]
                 if len(bi):
-                    tear = cfg.bite_flesh * self.hp[bi] * (1.0 - cfg.weak_slow * self.weak[bi])
+                    tear = cfg.bite_flesh * self.hp[bi] * (1.0 - cfg.weak_slow * self.weak[bi]) * numb[bi]
                     np.add.at(hurt_bite, tg, tear)
                     got = tear * np.minimum(1.0, self.hp[tg] / hurt_bite[tg])  # 여럿이 물면 있는 살을 나눠 갖는다
-                    self.energy[bi] += got * cfg.flesh_energy * cfg.meat_back
-                    self.meat[bi] += got * cfg.flesh_energy * cfg.meat_back
+                    self.energy[bi] += got * cfg.flesh_energy * cfg.meat_back * eff_meat[bi]
+                    self.meat[bi] += got * cfg.flesh_energy * cfg.meat_back * eff_meat[bi]
                     hurt_bite = np.minimum(hurt_bite, self.hp)
                     self.hp -= hurt_bite
                     st["bite_hits"] = len(bi)
@@ -476,7 +530,12 @@ class Life:
 
             # 목마름과 물에 빠짐: 살이 깎인다
             hot = 1.0 + np.clip(p.temp[self.y, self.x] - 20.0, 0.0, None) / 15.0
-            self.wet = np.clip(self.wet - cfg.thirst * hot * (1.0 + cfg.heat_thirst * heat), 0.0, 1.0)
+            # 독: 몸에 든 만큼 해를 입고, 턴마다 빠진다 (내성이 높을수록 빨리)
+            conc = self.tox / np.maximum(body, 1e-9)[:, None]
+            hurt_tox = cfg.tox_flesh * self.hp * np.clip(conc[:, 0], 0.0, 5.0)
+            self.hp -= hurt_tox
+            self.tox *= 1.0 - np.clip(cfg.tox_clear * (1.0 + cfg.tol_gain * tol), 0.0, 1.0)
+            self.wet = np.clip(self.wet - cfg.thirst * hot * (1.0 + cfg.heat_thirst * heat) - cfg.tox_dry * conc[:, 2], 0.0, 1.0)
             hurt_temp = cfg.temp_hurt * self.hp * (np.clip(cold - 1.0, 0.0, None) + np.clip(heat - 1.0, 0.0, None))
             self.hp -= hurt_temp
             hurt_dry = np.where(self.wet <= 0.0, cfg.dry * self.hp, 0.0)
@@ -519,6 +578,8 @@ class Life:
                         child[:, G_SIZE] = np.clip(self.genome[winners, G_SIZE] * np.exp(self.rng.standard_normal(k) * cfg.mut_size), 0.01, 100.0)
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
+                        child[:, G_DIET] = np.clip(self.genome[winners, G_DIET] + self.rng.standard_normal(k) * cfg.mut_diet, 0.0, 1.0)
+                        child[:, G_TOL : G_TOL + N_TOX] = np.clip(self.genome[winners, G_TOL : G_TOL + N_TOX] + self.rng.standard_normal((k, N_TOX)) * cfg.mut_tol, 0.0, 1.0)
                         child[:, G_FUR] = np.clip(self.genome[winners, G_FUR] + self.rng.standard_normal(k) * cfg.mut_fur, 0.0, 2.0)
                         child[:, G_NOSE] = np.clip(self.genome[winners, G_NOSE] * np.exp(self.rng.standard_normal(k) * cfg.mut_nose), 0.01, 3.0)
                         child[:, G_SCENT] = np.clip(self.genome[winners, G_SCENT] * np.exp(self.rng.standard_normal(k) * cfg.mut_scent), 0.05, 3.0)
@@ -558,6 +619,8 @@ class Life:
                 hurt_dry, hurt_drown, hurt_bite = np.pad(hurt_dry, (0, pad)), np.pad(hurt_drown, (0, pad)), np.pad(hurt_bite, (0, pad))
                 hurt_temp = np.pad(hurt_temp, (0, pad))
                 st["deaths_temp"] = int((starved & (hurt_temp > 0) & (hurt_temp >= hurt_bite) & (hurt_temp >= hurt_drown) & (hurt_temp >= hurt_dry) & (hurt_temp >= burn)).sum())
+                hurt_tox = np.pad(hurt_tox, (0, pad))
+                st["deaths_tox"] = int((starved & (hurt_tox > 0) & (hurt_tox >= hurt_bite) & (hurt_tox >= hurt_drown) & (hurt_tox >= hurt_dry) & (hurt_tox >= burn)).sum())
                 why_bite = starved & (hurt_bite > 0) & (hurt_bite >= hurt_drown) & (hurt_bite >= hurt_dry) & (hurt_bite >= burn)
                 st["deaths_bitten"] = int(why_bite.sum())
                 why_drown = starved & (hurt_drown > 0) & (hurt_drown >= hurt_dry) & (hurt_drown >= burn)
@@ -573,10 +636,24 @@ class Life:
             if dead.any():
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
+                # 죽은 몸의 살은 그 칸에 주검으로 남는다 (이미 있던 주검과 섞이면 그만큼 덜 썩은 것이 된다)
+                left = np.clip(self.hp[dead], 0.0, None)
+                before = p.carcass[self.y[dead], self.x[dead]] * p.rot[self.y[dead], self.x[dead]]
+                np.add.at(p.carcass, (self.y[dead], self.x[dead]), left)
+                p.rot[self.y[dead], self.x[dead]] = before / np.maximum(p.carcass[self.y[dead], self.x[dead]], 1e-9)
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
+
+        # 주검은 썩으면서 조금씩 흙으로 돌아간다
+        gone = p.carcass * cfg.rot_away
+        p.carcass -= gone
+        p.nutr = np.clip(p.nutr + gone / FLESH * 0.05 * p.land, 0.0, 1.0)
+        p.rot += (1.0 - p.rot) / cfg.rot_time
+        tiny = p.carcass < 0.05
+        p.carcass[tiny] = 0.0
+        p.rot[tiny] = 0.0
 
         if self.seeding and self.n >= cfg.seed_off * cfg.min_pop:
             self.seeding = False  # 자립했다. 이제부터는 멸종하면 멸종이다.

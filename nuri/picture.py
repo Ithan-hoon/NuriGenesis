@@ -80,7 +80,11 @@ def view(p) -> np.ndarray:
     ground = mix(ground, col(58, 128, 196), 0.3 * np.clip(wd / 0.1, 0, 1) + 0.7 * np.clip((wd - 0.3) / 1.2, 0, 1))  # 얕은 물은 옅게, 깊은 물만 진하게
     ground = mix(ground, col(246, 248, 252), np.sqrt(np.clip(p.snow, 0, None)) * 1.3)
     sea = mix(sea, leaf(p) * 0.75, np.where(p.land, 0.0, p.plant) * 0.9)  # 해초
-    return np.where(p.land[..., None], ground, sea)
+    img = np.where(p.land[..., None], ground, sea)
+    c = getattr(p, "carcass", None)
+    if c is not None:  # 주검: 신선하면 붉게, 썩으면 거무스름하게
+        img = mix(img, mix(col(190, 60, 60), col(70, 60, 50), p.rot), np.clip(c / 10.0, 0.0, 0.85))
+    return img
 
 
 def heat(p) -> np.ndarray:

@@ -1,6 +1,6 @@
 """세계의 기록 파일 (.nurw). Unity의 WorldViewer.cs가 읽는다.
 
-형식 v10 (모두 리틀 엔디언):
+형식 v11 (모두 리틀 엔디언):
   머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수   (4바이트 + int32 5개)
   고정: 지형 그림 1장
   프레임 반복:
@@ -28,7 +28,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 10
+VERSION = 11
 
 
 def _bytes(img) -> bytes:
@@ -37,7 +37,9 @@ def _bytes(img) -> bytes:
     return struct.pack("<i", len(data)) + data
 
 
-CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("mind", "u1", (life_mod.N_MIND,))])
+CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("diet", "u1"), ("tox", "u1", (3,)), ("tol", "u1", (3,)), ("mind", "u1", (life_mod.N_MIND,))])
+# v11: 주민마다 식성(uint8, 0 = 풀만, 255 = 고기만), 몸에 든 독의 진하기 3개(uint8, 1을 255로: 살을 깎는 독, 굼뜨게 하는 독, 말리는 독), 독 내성 3개(uint8)가 더해짐 (주민 머리 34바이트).
+#      본 것 144개: v10의 131개 뒤에 썩는 냄새 8방향, 발밑 주검의 양, 발밑 주검이 썩은 정도, 몸에 든 독 3개. 주검은 그림에 그려진다.
 # v10: 주민마다 털의 두께(uint8, 2를 255로)와 춥다/덥다(int8, -127 = 띠보다 10도 넘게 춥다, +127 = 10도 넘게 덥다)가 더해짐 (주민 머리 27바이트). 본 것 131개 (맨 끝 = 춥다/덥다).
 # v9: 주민마다 후각 지수(uint8, 3을 255로), 냄새의 세기(uint8, 3을 255로), 살 냄새(uint8, 0~255)가 더해짐 (주민 머리 25바이트).
 #     mind의 본 것이 130개: v8의 106개 뒤에 코 24개 (향한 쪽 기준 8방향 × 냄새의 세기, 낯선 냄새, 살 냄새). 130 + 16 + 7 = 153바이트.
@@ -73,6 +75,9 @@ class PlanetRecorder:
         rec["wet"] = np.clip(255.0 * life.wet, 0, 255)
         rec["speed"] = np.clip(255.0 * life.genome[:, life_mod.G_SPEED] / 3.0, 1, 255)
         rec["face"] = life.face
+        rec["diet"] = np.clip(255.0 * life.genome[:, life_mod.G_DIET], 0, 255)
+        rec["tox"] = np.clip(255.0 * life.tox / np.maximum(body, 1e-9)[:, None], 0, 255)
+        rec["tol"] = np.clip(255.0 * life.genome[:, life_mod.G_TOL : life_mod.G_TOL + 3], 0, 255)
         cold, heat = life.feel(body)
         rec["fur"] = np.clip(255.0 * life.genome[:, life_mod.G_FUR] / 2.0, 0, 255)
         rec["feel"] = np.round(np.clip(heat - cold, -1.0, 1.0) * 127)
