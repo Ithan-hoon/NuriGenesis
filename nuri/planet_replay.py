@@ -1,6 +1,6 @@
 """세계의 기록 파일 (.nurw). Unity의 WorldViewer.cs가 읽는다.
 
-형식 v14 (모두 리틀 엔디언):
+형식 v15 (모두 리틀 엔디언):
   머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수   (4바이트 + int32 5개)
   고정: 지형 그림 1장
   프레임 반복:
@@ -28,7 +28,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 14
+VERSION = 15
 
 
 def _bytes(img) -> bytes:
@@ -37,7 +37,8 @@ def _bytes(img) -> bytes:
     return struct.pack("<i", len(data)) + data
 
 
-CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("diet", "u1"), ("tox", "u1", (3,)), ("tol", "u1", (3,)), ("memo", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("diet", "u1"), ("tox", "u1", (3,)), ("tol", "u1", (3,)), ("memo", "u1"), ("hid", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+# v15: 주민마다 쓸 수 있는 가운데 층의 칸 수(uint8, 1~32)가 더해짐 (주민 머리 36바이트). mind의 가운데 층이 32개: 본 것 180 + 가운데 층 32 + 확률 7 = 219바이트.
 # v14: 주민마다 쓸 수 있는 메모 칸의 수(uint8, 0~8)가 더해짐 (주민 머리 35바이트). 본 것 180개: v13의 172개 뒤에 메모 칸에서 읽은 것 8개.
 # v13: 본 것 172개: v12의 147개 뒤에 눈에 보이는 식물의 색 25개 (-1 = 누런빛, +1 = 푸른빛). 그림의 풀 색도 색 유전자대로 칠한다.
 # v12: 본 것 147개: v11의 144개 뒤에 발밑 식물의 냄새 3개 (독의 종류마다 하나. 독이 내는 냄새 + 식물이 타고난 냄새). 주민 머리는 v11과 같다.
@@ -78,6 +79,7 @@ class PlanetRecorder:
         rec["wet"] = np.clip(255.0 * life.wet, 0, 255)
         rec["speed"] = np.clip(255.0 * life.genome[:, life_mod.G_SPEED] / 3.0, 1, 255)
         rec["face"] = life.face
+        rec["hid"] = np.floor(life.genome[:, life_mod.G_HID])
         rec["memo"] = np.floor(life.genome[:, life_mod.G_MEMO])
         rec["diet"] = np.clip(255.0 * life.genome[:, life_mod.G_DIET], 0, 255)
         rec["tox"] = np.clip(255.0 * life.tox / np.maximum(body, 1e-9)[:, None], 0, 255)

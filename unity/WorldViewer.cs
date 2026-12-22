@@ -34,7 +34,8 @@ public class WorldViewer : MonoBehaviour
     int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
     int mindAt = 20;
     int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
-    int MindSize { get { return nIn + 16 + nAct; } }   // 본 것 + 가운데 층 16 + 행동별 확률
+    int nHid = 16;                      // 가운데 층의 칸 수 (v15부터 32, 쓸 수 있는 칸 수는 주민마다 다르다)
+    int MindSize { get { return nIn + nHid + nAct; } }   // 본 것 + 가운데 층 + 행동별 확률
     const int MaxMind = 220;
 
     // 한 프레임의 주민들
@@ -43,7 +44,7 @@ public class WorldViewer : MonoBehaviour
         public int n;
         public int[] id = new int[0];
         public float[] x = new float[0], y = new float[0], body = new float[0];
-        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0], nose = new byte[0], scent = new byte[0], meat = new byte[0], fur = new byte[0], feel = new byte[0], diet = new byte[0], memo = new byte[0], tox = new byte[0], tol = new byte[0];
+        public byte[] action = new byte[0], energy = new byte[0], wet = new byte[0], swim = new byte[0], water = new byte[0], speed = new byte[0], face = new byte[0], fov = new byte[0], nose = new byte[0], scent = new byte[0], meat = new byte[0], fur = new byte[0], feel = new byte[0], diet = new byte[0], memo = new byte[0], hid = new byte[0], tox = new byte[0], tol = new byte[0];
         public int[] gen = new int[0];
         public byte[] mind = new byte[0];
         public readonly Dictionary<int, int> index = new Dictionary<int, int>();
@@ -55,7 +56,7 @@ public class WorldViewer : MonoBehaviour
             int cap = Mathf.Max(count, id.Length * 2);
             id = new int[cap]; x = new float[cap]; y = new float[cap]; body = new float[cap];
             action = new byte[cap]; energy = new byte[cap]; gen = new int[cap];
-            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap]; nose = new byte[cap]; scent = new byte[cap]; meat = new byte[cap]; fur = new byte[cap]; feel = new byte[cap]; diet = new byte[cap]; memo = new byte[cap]; tox = new byte[cap * 3]; tol = new byte[cap * 3];
+            wet = new byte[cap]; swim = new byte[cap]; water = new byte[cap]; speed = new byte[cap]; face = new byte[cap]; fov = new byte[cap]; nose = new byte[cap]; scent = new byte[cap]; meat = new byte[cap]; fur = new byte[cap]; feel = new byte[cap]; diet = new byte[cap]; memo = new byte[cap]; hid = new byte[cap]; tox = new byte[cap * 3]; tol = new byte[cap * 3];
             mind = new byte[cap * MaxMind];
         }
     }
@@ -183,10 +184,11 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 14) throw new Exception("모르는 형식 버전: " + version);
+            if (version < 2 || version > 15) throw new Exception("모르는 형식 버전: " + version);
             nIn = version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
-            mindAt = version >= 14 ? 35 : version >= 11 ? 34 : version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
+            nHid = version >= 15 ? 32 : 16;
+            mindAt = version >= 15 ? 36 : version >= 14 ? 35 : version >= 11 ? 34 : version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
             creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
             frameHead = version == 2 ? 12 : 16;
             width = BitConverter.ToInt32(head, 8);
@@ -313,6 +315,7 @@ public class WorldViewer : MonoBehaviour
             if (version >= 10) { c.fur[i] = raw[o + 25]; c.feel[i] = raw[o + 26]; }
             if (version >= 11) { c.diet[i] = raw[o + 27]; for (int q = 0; q < 3; q++) { c.tox[i * 3 + q] = raw[o + 28 + q]; c.tol[i * 3 + q] = raw[o + 31 + q]; } }
             if (version >= 14) c.memo[i] = raw[o + 34];
+            if (version >= 15) c.hid[i] = raw[o + 35];
             if (version >= 5) Buffer.BlockCopy(raw, o + mindAt, c.mind, i * MindSize, MindSize);
             c.index[c.id[i]] = i;
         }
@@ -560,10 +563,14 @@ public class WorldViewer : MonoBehaviour
         float hy = y0 + 184f;
         GUI.color = Color.white;
         GUI.Label(new Rect(x0 + 10f, hy, 80f, 22f), "가운데 층");
-        for (int k = 0; k < 16; k++)
+        float hw = 304f / nHid;
+        int usable = version >= 15 ? now.hid[i] : nHid;
+        for (int k = 0; k < nHid; k++)
         {
             float v = (sbyte)now.mind[b + nIn + k] / 127f;
-            Fill(new Rect(x0 + 92f + k * 19f, hy + 3f, 17f, 17f), v >= 0f ? Color.Lerp(dark, new Color(0.75f, 0.55f, 1f), v) : Color.Lerp(dark, new Color(0.2f, 0.8f, 0.7f), -v));
+            var hr = new Rect(x0 + 92f + k * hw, hy + 3f, hw - 1.5f, 17f);
+            if (k >= usable) { Fill(new Rect(hr.x, hr.y + 7f, hr.width, 3f), new Color(0.25f, 0.25f, 0.27f)); continue; }   // 못 쓰는 칸
+            Fill(hr, v >= 0f ? Color.Lerp(dark, new Color(0.75f, 0.55f, 1f), v) : Color.Lerp(dark, new Color(0.2f, 0.8f, 0.7f), -v));
         }
         if (version >= 9)
         {
@@ -620,7 +627,7 @@ public class WorldViewer : MonoBehaviour
         for (int k = 0; k < 7; k++)
         {
             int a = order[k];
-            float p = now.mind[b + nIn + 16 + a] / 255f;
+            float p = now.mind[b + nIn + nHid + a] / 255f;
             Bar(x0 + 10f + (k / 4) * 204f, y0 + 214f + (k % 4) * 22f, 70f, ActionNames8[a], p, chosen == a, new Color(1f, 0.6f, 0.3f), true);
         }
         GUI.color = Color.white;
@@ -693,7 +700,7 @@ public class WorldViewer : MonoBehaviour
         float walk = 0f;
         for (int a = 0; a < 8; a++)
         {
-            float p = now.mind[b + nIn + 16 + a] / 255f;
+            float p = now.mind[b + nIn + nHid + a] / 255f;
             walk += p;
             var r = new Rect(x0 + 62f + (dx[a] + 1) * 26f, ay + 4f + (dy[a] + 1) * 26f, 24f, 24f);
             if (chosen == a) Fill(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), Color.yellow);
@@ -920,7 +927,7 @@ public class WorldViewer : MonoBehaviour
                         GUILayout.Label(string.Format("식성 {0:0.00}  ({1})\n풀에서 {2:0}%, 살에서 {3:0}% 건진다", dt, dt < 0.25f ? "풀 쪽" : dt > 0.75f ? "고기 쪽" : "가운데", Mathf.Exp(-(dt / 0.6f) * (dt / 0.6f)) * 100f, Mathf.Exp(-((1f - dt) / 0.6f) * ((1f - dt) / 0.6f)) * 100f));
                         GUILayout.Label(string.Format("몸에 든 독 (내성)\n살을 깎는 독 {0:0}% ({3:0.00})\n굼뜨게 하는 독 {1:0}% ({4:0.00})\n말리는 독 {2:0}% ({5:0.00})", now.tox[s3] / 2.55f, now.tox[s3 + 1] / 2.55f, now.tox[s3 + 2] / 2.55f, now.tol[s3] / 255f, now.tol[s3 + 1] / 255f, now.tol[s3 + 2] / 255f));
                         float fc = (sbyte)now.mind[mb + 139] / 127f, fr = (sbyte)now.mind[mb + 140] / 127f;
-                        if (version >= 14) GUILayout.Label("메모 칸 " + now.memo[selIndex] + "개");
+                        if (version >= 14) GUILayout.Label("메모 칸 " + now.memo[selIndex] + "개" + (version >= 15 ? "   뇌의 크기 " + now.hid[selIndex] + "칸" : ""));
                         if (version >= 12) GUILayout.Label(string.Format("발밑 풀의 냄새\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
                         if (fc > 0.01f) GUILayout.Label(string.Format("발밑에 주검 (썩은 정도 {0:0}%)", fr * 100f));
                     }
