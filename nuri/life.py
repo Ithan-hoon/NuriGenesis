@@ -34,7 +34,7 @@
   물속에서는 몸의 열이 빨리 빠져서 8도 더 춥게 느낀다 (더울 때는 시원하고, 추울 때는 더 춥다).
   주민은 지금 제 몸이 추운지 더운지만 느낀다 (입력 1개). 다른 곳의 기온은 모른다.
 - 해초: 얕은 바다에는 해초가 자란다 (nuri/planet.py). 주민에게는 그냥 발밑의 식물이다. 바다는 깊어서 헤엄쳐야 닿는다.
-- 식성: 유전자 하나 (0 = 풀만, 1 = 고기만). 풀에서 건지는 비율 = (1 − 식성)^1.5, 살에서 건지는 비율 = 식성^1.5. 가운데는 둘 다 어중간하다.
+- 식성: 유전자 하나 (0 = 풀만, 1 = 고기만). 건지는 비율은 종 모양 곡선이다: 풀은 식성 0에서, 살은 식성 1에서 가장 잘 건지고, 멀어질수록 exp(−(거리/폭)²)로 준다. 폭이 넓으면 잡식이 살 만하다.
   안 맞는 먹이는 독이 아니라 건지는 것이 없을 뿐이다.
 - 주검: 죽은 몸의 살은 그 칸에 남는다. 턴마다 조금씩 썩어 흙으로 돌아간다. 발밑에 주검이 있으면 입에 넣기는 주검을 먹는다 (없으면 식물).
   신선한 주검에서는 살 냄새가, 썩은 주검에서는 썩는 냄새가 난다.
@@ -172,7 +172,7 @@ class LifeConfig:
     first_fur: float = 0.3
     mut_fur: float = 0.03
     # 식성, 주검, 독 (수치는 잠정)
-    diet_exp: float = 1.5  # 건지는 비율 = (식성에 맞는 정도)^이 값. 1보다 크면 가운데가 손해
+    diet_width: float = 0.6  # 식성의 종 모양 곡선의 폭 (설계의 핵심 노브. 넓으면 잡식이 살 만하고 좁으면 한쪽 전문만 남는다)
     first_diet: float = 0.5  # 창세 주민의 식성 (어느 쪽도 아님)
     mut_diet: float = 0.03
     rot_time: float = 150.0  # 주검이 썩는 데 걸리는 턴 (이만큼 지나면 63% 썩음)
@@ -439,7 +439,7 @@ class Life:
             self.weak = np.maximum(self.weak - 1.0 / cfg.recov, 0.0)
             cold, heat = self.feel(body)
             diet = np.clip(self.genome[:, G_DIET].astype(np.float64), 0.0, 1.0)
-            eff_plant, eff_meat = (1.0 - diet) ** cfg.diet_exp, diet**cfg.diet_exp
+            eff_plant, eff_meat = np.exp(-((diet / cfg.diet_width) ** 2)), np.exp(-(((1.0 - diet) / cfg.diet_width) ** 2))
             tol = self.genome[:, G_TOL : G_TOL + N_TOX].astype(np.float64)
             conc = self.tox / np.maximum(body, 1e-9)[:, None]  # 몸에 든 독의 진하기
             numb = 1.0 - np.clip(conc[:, 1], 0.0, 0.9)  # 굼뜨게 하는 독: 걸음과 무는 힘이 준다
