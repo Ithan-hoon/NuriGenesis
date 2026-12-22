@@ -35,12 +35,15 @@ p.add_argument("--island", type=float, default=0.0, help="섬의 반지름 (세�
 p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 섬으로 옮기는 해")
 p.add_argument("--settlers", type=int, default=150)
 p.add_argument("--plant-energy", type=float, default=60.0, help="식물 1을 먹으면 얻는 에너지")
+p.add_argument("--no-seed", action="store_true", help="창세 보충을 끈다 (처음 놓은 주민만으로 간다)")
+p.add_argument("--world", default="", help="키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다")
+p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)")
 a = p.parse_args()
 
 out = Path(a.out) / f"seed{a.seed}"
 out.mkdir(parents=True, exist_ok=True)
 t0 = time.time()
-saved = out / f"planet_{a.size}_y{a.plant_years}.pkl"
+saved = Path(a.world) if a.world else out / f"planet_{a.size}_y{a.plant_years}.pkl"
 resumed = None
 if a.resume:
     w, resumed = pickle.loads(Path(a.resume).read_bytes())
@@ -73,7 +76,16 @@ print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean(
 
 sh = w.shallow
 print(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", flush=True)
-life = Life(w, LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy))
+lcfg = LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy)
+for kv in a.set:
+    k, v = kv.split("=")
+    if not hasattr(lcfg, k):
+        raise SystemExit(f"그런 수치는 없다: {k}")
+    setattr(lcfg, k, type(getattr(lcfg, k))(float(v)))
+if a.set:
+    print("바꾼 수치: " + ", ".join(a.set), flush=True)
+    (out / "changed.txt").write_text("\n".join(a.set), encoding="utf-8")
+life = Life(w, lcfg)
 if resumed is not None:
     life = resumed
 rec = None
@@ -84,9 +96,13 @@ if not a.no_record:
 
 rows, acc = [], Counter()
 half = year // 2
+died_out = False
 for step in range(1, a.years * year + 1):
     w.step()
     st = life.step()
+    if life.n == 0 and not died_out:
+        died_out = True
+        print(f"  *** 주민이 모두 죽음: {step / year:.2f}해 ({step}턴) ***", flush=True)
     for k, v in st.items():
         if k not in ("pop", "mean_gen", "max_gen"):
             acc[k] += v
