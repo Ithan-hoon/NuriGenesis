@@ -103,7 +103,7 @@ public class WorldViewer : MonoBehaviour
         "걷기 (북)", "걷기 (북동)", "걷기 (동)", "걷기 (남동)", "걷기 (남)", "걷기 (남서)", "걷기 (서)", "걷기 (북서)",
         "입에 넣기", "쉬기", "번식", "물기"
     };
-    static readonly string[] ActionNames8 = { "앞으로 걷기", "왼쪽으로 돌기", "오른쪽으로 돌기", "입에 넣기", "쉬기", "번식", "물기" };
+    static readonly string[] ActionNames8 = { "앞으로 걷기", "왼쪽으로 돌기", "오른쪽으로 돌기", "입에 넣기", "쉬기", "번식", "물기", "킁킁" };
     static readonly int[] FaceX = { 0, 1, 1, 1, 0, -1, -1, -1 }, FaceY = { -1, -1, 0, 1, 1, 1, 0, -1 };
 
     void Start()
@@ -184,9 +184,9 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 16) throw new Exception("모르는 형식 버전: " + version);
+            if (version < 2 || version > 17) throw new Exception("모르는 형식 버전: " + version);
             nIn = version >= 16 ? 229 : version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
-            nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
+            nAct = version >= 17 ? 8 : version >= 8 ? 7 : version >= 7 ? 12 : 11;
             nHid = version >= 15 ? 32 : 16;
             mindAt = version >= 15 ? 36 : version >= 14 ? 35 : version >= 11 ? 34 : version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
             creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
@@ -630,8 +630,8 @@ public class WorldViewer : MonoBehaviour
         }
         // 고르는 것. 노란 테두리 = 실제로 고른 것.
         int chosen = now.action[i];
-        int[] order = { 0, 1, 2, 4, 3, 6, 5 };   // 왼쪽 줄: 걷기·돌기·쉬기, 오른쪽 줄: 입에 넣기·물기·번식
-        for (int k = 0; k < 7; k++)
+        int[] order = { 0, 1, 2, 4, 3, 6, 5, 7 };   // 왼쪽 줄: 걷기·돌기·쉬기, 오른쪽 줄: 입에 넣기·물기·번식·킁킁
+        for (int k = 0; k < nAct; k++)
         {
             int a = order[k];
             float p = now.mind[b + nIn + nHid + a] / 255f;
@@ -904,7 +904,7 @@ public class WorldViewer : MonoBehaviour
             if (selIndex >= 0)
             {
                 int a = now.action[selIndex];
-                string act = a == 255 ? "방금 태어남" : version >= 8 ? (a < 7 ? ActionNames8[a] : "?") : (a < ActionNames.Length ? ActionNames[a] : "?");
+                string act = a == 255 ? "방금 태어남" : version >= 8 ? (a < ActionNames8.Length ? ActionNames8[a] : "?") : (a < ActionNames.Length ? ActionNames[a] : "?");
                 GUILayout.Label("따라가는 주민  #" + now.id[selIndex]);
                 if (version >= 5) GUILayout.Label("뇌 화면은 지도 왼쪽 아래에 있다");
                 else GUILayout.Label("이 기록에는 뇌 정보가 없다 (v5부터).\n목록에서 life/seed1 을 열 것");
@@ -949,7 +949,7 @@ public class WorldViewer : MonoBehaviour
                             }
                             GUILayout.Label(far);
                         }
-                        if (version >= 12) GUILayout.Label(string.Format("발밑 풀의 냄새\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
+                        if (version >= 12) GUILayout.Label(string.Format((version >= 17 ? "코를 대고 맡은 풀 냄새 (킁킁 뒤에만)" : "발밑 풀의 냄새") + "\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
                         if (fc > 0.01f) GUILayout.Label(string.Format("발밑에 주검 (썩은 정도 {0:0}%)", fr * 100f));
                     }
                     int wq = now.water[selIndex] & 3;

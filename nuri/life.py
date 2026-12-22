@@ -41,6 +41,7 @@
 - 독: 세 가지 (살을 깎는 독, 굼뜨게 하는 독, 말리는 독). 먹으면 몸에 쌓이고 턴마다 빠진다. 해는 몸에 든 독의 진하기(독 ÷ 몸 크기)에 비례한다.
   식물의 색: 식물은 기능 없는 색 유전자를 가진다. 눈의 자리마다 그 자리에 보이는 식물의 색이 들어온다 (−1 = 누런빛, 0 = 풀빛이거나 식물이 없음, +1 = 푸른빛).
   주검은 눈에 보인다 (눈의 자리마다 그 자리에 놓인 주검의 양). 식물의 냄새도 다른 냄새처럼 멀리서 8방향으로 온다 (발밑의 것은 따로 또렷이 맡는다).
+  킁킁 (코를 대고 맡기): 선 자리의 식물 냄새와 주검의 썩은 정도는 평소에는 주위 냄새에 섞여 흐릿하게만 온다. 킁킁을 하면 그 턴을 쓰고, 다음 턴에 또렷하게 들어온다.
   식물의 냄새: 독은 제 종류의 냄새를 내고, 식물은 그와 별개로 타고난 냄새 셋을 가진다. 주민은 발밑 식물의 냄새 셋(둘을 합친 것)을 맡는다.
   그래서 독이 든 식물은 냄새를 감출 수 없지만, 독 없는 식물이 독 냄새를 흉내 낼 수는 있다.
   내성(독마다 유전자 하나)이 높으면 빨리 빠진다. 내성에는 유지비가 든다. 식물은 유전자에 따라 독을 만들고, 썩은 주검에는 말리는 독이 생긴다.
@@ -63,8 +64,8 @@ import numpy as np
 
 from nuri.core import DIAGONAL, DIRS
 
-A_FWD, A_LEFT, A_RIGHT, A_MOUTH, A_REST, A_REPRO, A_BITE = range(7)  # 앞으로, 왼쪽으로 돌기, 오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기
-N_ACTIONS = 7
+A_FWD, A_LEFT, A_RIGHT, A_MOUTH, A_REST, A_REPRO, A_BITE, A_SNIFF = range(8)  # 앞으로, 왼쪽으로 돌기, 오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기, 킁킁
+N_ACTIONS = 8
 ACTION_NAMES = ["forward", "turn_left", "turn_right", "mouth", "rest", "reproduce", "bite"]
 
 N_RING, N_SECT = 5, 5  # 눈의 자리: 가까이~멀리 5 × 왼쪽~오른쪽 5
@@ -162,6 +163,7 @@ class LifeConfig:
     first_fov: float = 180.0  # 창세 주민의 시야각 (도)
     fov_min: float = 30.0
     mut_fov: float = 5.0  # 시야각의 변이 (도)
+    cost_sniff: float = 0.05  # 킁킁에 드는 힘 (몸 크기 1 기준, 잠정)
     cost_turn: float = 0.05  # 도는 데 드는 힘 (몸 크기 1 기준)
     # 냄새 (수치는 잠정)
     nose_keep: float = 0.1  # 후각 지수 1을 갖고 있는 데 드는 유지비 (배). 지수의 제곱에 비례해 가파르게 는다
@@ -372,6 +374,7 @@ class Life:
             return (np.bincount(idx, weights=v, minlength=n * N_EYE) / count).reshape(n, N_EYE)
 
         body = self.body()
+        sniffed = (self.last_action == A_SNIFF).astype(np.float64)[:, None]  # 지난 턴에 킁킁을 했나
         pl = p.plant[ys, xs]
         plant = mean(pl)
         hue = (np.bincount(idx, weights=pl * (2.0 * p.gene[ys, xs, 10] - 1.0), minlength=n * N_EYE) / np.maximum(np.bincount(idx, weights=pl, minlength=n * N_EYE), 1e-9)).reshape(n, N_EYE)  # 식물의 색 (많은 쪽의 색이 더 보인다)
@@ -387,7 +390,7 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None], np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)), hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None] * sniffed, np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)) * sniffed, hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
 
     def feel(self, body=None):
         """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
@@ -427,8 +430,12 @@ class Life:
         out[2] = out[2] + np.bincount(di, weights=(s * (1.0 - r)).ravel(), minlength=n * 8).reshape(n, 8)
         # 식물의 냄새도 주검의 냄새처럼 멀리서 온다: 8방향 × 냄새 셋 (식물이 많을수록 세다)
         ps = self.p.plant_smell(ys, xs) * (self.p.plant[ys, xs] / SMELL_D2[None, :])[:, :, None]
-        self._plant_far = np.concatenate([np.tanh(nose * np.bincount(di, weights=ps[:, :, q].ravel(), minlength=n * 8).reshape(n, 8)) for q in range(3)], axis=1)
-        self._rot_smell = np.tanh(nose * np.bincount(di, weights=(s * r).ravel(), minlength=n * 8).reshape(n, 8))
+        here = self.p.plant_smell(self.y, self.x) * self.p.plant[self.y, self.x][:, None] / 8.0  # 선 자리의 것은 방향이 없다: 한 칸 거리의 냄새로 쳐서 8방향에 고르게 섞는다
+        self._plant_far = np.concatenate([np.tanh(nose * (np.bincount(di, weights=ps[:, :, q].ravel(), minlength=n * 8).reshape(n, 8) + here[:, q : q + 1])) for q in range(3)], axis=1)
+        s0 = (self.p.carcass[self.y, self.x] / FLESH) ** (2.0 / 3.0) / 8.0
+        r0 = self.p.rot[self.y, self.x]
+        out[2] = out[2] + (s0 * (1.0 - r0))[:, None]
+        self._rot_smell = np.tanh(nose * (np.bincount(di, weights=(s * r).ravel(), minlength=n * 8).reshape(n, 8) + (s0 * r0)[:, None]))
         return np.concatenate([np.tanh(nose * v) for v in out], axis=1)
 
     def _think(self, inp) -> np.ndarray:
@@ -483,6 +490,7 @@ class Life:
             turn = (action == A_RIGHT).astype(np.int64) - (action == A_LEFT)
             self.face = (self.face + turn) % 8
             self.energy -= cfg.cost_turn * body * (turn != 0)
+            self.energy -= cfg.cost_sniff * body * (action == A_SNIFF)
             movers = np.flatnonzero(action == A_FWD)  # 걷기는 앞으로만
             if len(movers):
                 d = self.face[movers]
