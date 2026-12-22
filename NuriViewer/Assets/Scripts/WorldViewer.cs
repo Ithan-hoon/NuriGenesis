@@ -183,8 +183,8 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 11) throw new Exception("모르는 형식 버전: " + version);
-            nIn = version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
+            if (version < 2 || version > 12) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
             mindAt = version >= 11 ? 34 : version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
             creatureSize = version >= 5 ? mindAt + MindSize : version >= 4 ? 20 : 16;
@@ -895,6 +895,7 @@ public class WorldViewer : MonoBehaviour
                         GUILayout.Label(string.Format("식성 {0:0.00}  ({1})\n풀에서 {2:0}%, 살에서 {3:0}% 건진다", dt, dt < 0.25f ? "풀 쪽" : dt > 0.75f ? "고기 쪽" : "가운데", Mathf.Exp(-(dt / 0.6f) * (dt / 0.6f)) * 100f, Mathf.Exp(-((1f - dt) / 0.6f) * ((1f - dt) / 0.6f)) * 100f));
                         GUILayout.Label(string.Format("몸에 든 독 (내성)\n살을 깎는 독 {0:0}% ({3:0.00})\n굼뜨게 하는 독 {1:0}% ({4:0.00})\n말리는 독 {2:0}% ({5:0.00})", now.tox[s3] / 2.55f, now.tox[s3 + 1] / 2.55f, now.tox[s3 + 2] / 2.55f, now.tol[s3] / 255f, now.tol[s3 + 1] / 255f, now.tol[s3 + 2] / 255f));
                         float fc = (sbyte)now.mind[mb + 139] / 127f, fr = (sbyte)now.mind[mb + 140] / 127f;
+                        if (version >= 12) GUILayout.Label(string.Format("발밑 풀의 냄새\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
                         if (fc > 0.01f) GUILayout.Label(string.Format("발밑에 주검 (썩은 정도 {0:0}%)", fr * 100f));
                     }
                     int wq = now.water[selIndex] & 3;

@@ -138,6 +138,7 @@ for step in range(1, a.years * year + 1):
             "carrion": acc["carrion"],
             "carcass_cells": int((w.carcass > 0.05).sum()),
             "toxic_plants": float((w.gene[..., 5][w.plant > 0.05] > 0.2).mean()) if (w.plant > 0.05).any() else 0.0,
+            "plant_scent": [float(v) for v in w.gene[..., 7:10][w.plant > 0.05].mean(axis=0)] if (w.plant > 0.05).any() else [0.0, 0.0, 0.0],
             "fur_gene": float(life.genome[:, life_mod.G_FUR].mean()) if life.n else 0.0,
             "cold": float((life.feel()[0] > 0).mean()) if life.n else 0.0,
             "hot": float((life.feel()[1] > 0).mean()) if life.n else 0.0,

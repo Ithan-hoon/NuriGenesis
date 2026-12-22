@@ -58,13 +58,14 @@ class PlanetConfig:
     mut_width: float = 0.25  # 견디는 폭 (도)
     mut_thirst: float = 0.02  # 물 욕심
     mut_dorm: float = 0.03  # 씨 버티기
-    first_plant: tuple = (22.0, 9.0, 0.5, 0.2, 0.0, 0.0, 1.5)  # 첫 식물: 22도를 좋아하고, 폭 9도, 물 욕심 중간, 씨는 조금 남김, 땅에서 산다
-    first_weed: tuple = (22.0, 9.0, 0.5, 0.2, 1.0, 0.0, 1.5)  # 첫 해초: 같은 식물인데 물에서 산다
+    first_plant: tuple = (22.0, 9.0, 0.5, 0.2, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0)  # 첫 식물: 22도를 좋아하고, 폭 9도, 물 욕심 중간, 씨는 조금 남김, 땅에서 산다
+    first_weed: tuple = (22.0, 9.0, 0.5, 0.2, 1.0, 0.0, 1.5, 0.0, 0.0, 0.0)  # 첫 해초: 같은 식물인데 물에서 산다
     weed_depth: float = 0.15  # 해초가 자랄 수 있는 바다의 깊이 (바다의 가장 깊은 곳이 1). 얕을수록 빛이 많다
     sea_nutr: float = 0.5  # 얕은 바다의 양분 (바닷물이 실어 와서 늘 이만큼)
     mut_aqua: float = 0.03  # 물살이 유전자의 변이
     mut_tox: float = 0.02  # 독의 양의 변이 (0~1)
     mut_toxkind: float = 0.05  # 독의 종류의 변이 (0~3: 0대 = 살을 깎는 독, 1대 = 굼뜨게 하는 독, 2대 = 말리는 독)
+    mut_scent: float = 0.02  # 식물이 타고난 냄새의 변이 (냄새 셋, 각각 0~1)
     tox_cost: float = 0.5  # 독을 가득 만들면 자라는 힘이 이만큼 준다
     width_cost: float = 0.5  # 견디는 폭이 넓을수록 덜 자라는 정도
     plant_drink: float = 0.0012  # 다 자란 물 욕심 1짜리 식물이 스텝당 흙에서 빨아들이는 물기
@@ -179,7 +180,7 @@ class Planet:
         self.snow = np.zeros((H, W))
         self.soil = np.where(land, 0.3, 0.0)  # 흙의 물기
         self.plant = np.zeros((H, W))  # 식물의 양 (0~1). 처음엔 아무것도 없다
-        self.gene = np.zeros((H, W, 7))  # 칸마다 그 자리 식물의 유전자 (좋아하는 기온, 견디는 폭, 물 욕심, 씨, 물살이, 독의 양, 독의 종류)
+        self.gene = np.zeros((H, W, 10))  # 칸마다 그 자리 식물의 유전자 (좋아하는 기온, 견디는 폭, 물 욕심, 씨, 물살이, 독의 양, 독의 종류, 타고난 냄새 셋)
         self.shallow = ~land & (self.elev > -cfg.weed_depth)  # 해초가 자랄 수 있는 얕은 바다
         self.grow = land | self.shallow  # 식물이 자랄 수 있는 곳
         self.light = np.where(self.shallow, 1.0 + self.elev / cfg.weed_depth, 1.0)  # 물속의 빛 (얕을수록 1에 가깝다)
@@ -339,6 +340,14 @@ class Planet:
         f_w = np.where(self.shallow, aqua * self.light, 1.0 - aqua)
         return f_w * f_t * f_m * f_n * (0.45 + 1.1 * th) * (1.0 - self.cfg.dorm_cost * gene[..., 3]) * (1.0 - self.cfg.tox_cost * np.clip(gene[..., 5], 0.0, 1.0))
 
+    def plant_smell(self, y, x) -> np.ndarray:
+        """그 칸의 식물에서 나는 냄새 셋 (0~1). 독은 제 종류의 냄새를 내고, 거기에 식물이 타고난 냄새가 더해진다."""
+        g = self.gene[y, x]
+        s = g[..., 7:10].copy()
+        kind = np.clip(g[..., 6].astype(np.int64), 0, 2)
+        s[np.arange(len(kind)), kind] += np.clip(g[..., 5], 0.0, 1.0)
+        return np.clip(s, 0.0, 1.0) * (self.plant[y, x] > 0.02)[:, None]
+
     def sow(self, n: int = 2) -> tuple[int, int]:
         """첫 식물을 한 곳에 심는다 (그 식물이 가장 잘 자랄 자리)."""
         g = np.broadcast_to(np.array(self.cfg.first_plant), self.gene.shape)
@@ -409,8 +418,8 @@ class Planet:
         sy = (np.arange(H)[:, None] + dy) % H
         sx = (np.arange(W)[None, :] + dx) % W
         src_b = b[sy, sx]
-        cand = g[sy, sx] + rng.standard_normal((H, W, 7)) * (cfg.mut_temp, cfg.mut_width, cfg.mut_thirst, cfg.mut_dorm, cfg.mut_aqua, cfg.mut_tox, cfg.mut_toxkind)
-        cand = np.clip(cand, (-15.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0), (42.0, 22.0, 1.0, 1.0, 1.0, 1.0, 2.999))
+        cand = g[sy, sx] + rng.standard_normal((H, W, 10)) * (cfg.mut_temp, cfg.mut_width, cfg.mut_thirst, cfg.mut_dorm, cfg.mut_aqua, cfg.mut_tox, cfg.mut_toxkind, cfg.mut_scent, cfg.mut_scent, cfg.mut_scent)
+        cand = np.clip(cand, (-15.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), (42.0, 22.0, 1.0, 1.0, 1.0, 1.0, 2.999, 1.0, 1.0, 1.0))
         r_c = self.vigor(cand)
         arrive = self.grow & (src_b > 0) & ((dy != 0) | (dx != 0)) & (rng.random((H, W)) < cfg.seed_rate * dt * src_b) & (r_c > 0.02)
         empty = b <= 0
