@@ -346,10 +346,6 @@ class Life:
         """칸마다의 물 깊이. 바다는 바닷가에서 멀어질수록 깊다."""
         return np.where(self.p.land, self.p.water, np.clip(-self.p.elev * self.cfg.sea_slope, 0.0, self.cfg.sea_depth))
 
-    def _blocked(self) -> np.ndarray:
-        """새끼를 낳아 놓을 수 없는 칸: 바다, 깊은 물."""
-        return ~self.p.land | (self.p.water > self.cfg.deep)
-
     def eye_bins(self):
         """주민마다, 둘레의 칸(EYE_OX, EYE_OY)이 눈의 어느 자리에 들어오는지. 안 보이는 칸은 -1. (n, 칸 수)"""
         fov = np.radians(self.genome[:, G_FOV].astype(np.float64))[:, None]
@@ -595,7 +591,7 @@ class Life:
                 tx = (self.x[parents] + DIRS[d, 0]) % W
                 ty = (self.y[parents] + DIRS[d, 1]) % H
                 occ = self._occupancy()
-                ok = (occ[ty, tx] < 0) & ~self._blocked()[ty, tx]
+                ok = occ[ty, tx] < 0  # 빈 칸이면 어디든 낳는다. 바다와 깊은 물에도 (헤엄 못 치는 새끼는 몸의 규칙대로 빠진다)
                 if ok.any():
                     winners, cells = self._resolve(parents[ok], (ty * W + tx)[ok])
                     noise = self.rng.standard_normal((len(winners), N_PARAMS)) * cfg.mut_sigma
