@@ -43,6 +43,8 @@
   식물의 냄새: 독은 제 종류의 냄새를 내고, 식물은 그와 별개로 타고난 냄새 셋을 가진다. 주민은 발밑 식물의 냄새 셋(둘을 합친 것)을 맡는다.
   그래서 독이 든 식물은 냄새를 감출 수 없지만, 독 없는 식물이 독 냄새를 흉내 낼 수는 있다.
   내성(독마다 유전자 하나)이 높으면 빨리 빠진다. 내성에는 유지비가 든다. 식물은 유전자에 따라 독을 만들고, 썩은 주검에는 말리는 독이 생긴다.
+- 기억 (메모 칸): 뇌는 턴마다 숫자 몇 개를 적고 (−1~1), 다음 턴에 그것을 입력으로 읽는다. 무엇을 적을지는 뇌가 정한다.
+  칸은 많아야 8개. 쓸 수 있는 칸 수는 유전자이고 칸마다 유지비가 든다. 뇌의 연결은 사는 동안 바뀌지 않는다 (배우는 것은 진화뿐).
 - 걸음: 한 턴에 가는 거리(보폭) = 속도 유전자 × 몸 크기의 세제곱근 (다리 길이). 보폭이 1칸에 못 미치면 여러 턴을 걸어야 한 칸을 간다.
   한 턴에 한 칸보다 멀리는 못 간다. 빨리 걸으면 턴마다 드는 힘이 속도의 제곱으로 는다.
 - 힘은 몸에서 나온다: 같은 칸을 두고 맞붙으면 몸이 큰 쪽이 차지한다. 절벽은 작은 몸이 오르기 쉽다.
@@ -80,9 +82,11 @@ SMELL_DIR = np.rint(np.arctan2(SMELL_OX, -SMELL_OY) / (np.pi / 4.0)).astype(np.i
 N_SMELL = 3 * 8  # 8방향 × (냄새의 세기, 낯선 냄새, 살 냄새)
 N_MARK = 4  # 몸 냄새 표식의 숫자 개수
 N_TOX = 3  # 독의 종류: 0 = 살을 깎는 독, 1 = 굼뜨게 하는 독, 2 = 말리는 독
-N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX + 3 + N_EYE  # (그 뒤 3개 = 발밑 식물의 냄새, 맨 끝 25개 = 눈에 보이는 식물의 색) (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
+N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX + 3 + N_EYE + 8  # (맨 끝 8개 = 메모 칸에서 읽은 것) # (그 뒤 3개 = 발밑 식물의 냄새, 맨 끝 25개 = 눈에 보이는 식물의 색) (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
 N_HID = 16
-N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_ACTIONS + N_ACTIONS
+N_MEMO = 8  # 메모 칸의 최대 개수
+N_OUT = N_ACTIONS + N_MEMO  # 뇌가 내놓는 것: 행동마다의 점수 + 메모 칸에 적을 것
+N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_OUT + N_OUT
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
 G_BABY = N_BRAIN + 1  # 태어날 때의 크기 (다 자란 크기에 대한 비율)
 G_SWIM = N_BRAIN + 2  # 헤엄 능력 (0~1)
@@ -94,7 +98,8 @@ G_MARK = N_BRAIN + 7  # 몸 냄새 표식 (기능 없는 숫자 N_MARK개)
 G_FUR = N_BRAIN + 7 + N_MARK  # 털의 두께 (0 = 맨몸)
 G_DIET = N_BRAIN + 8 + N_MARK  # 식성 (0 = 풀만, 1 = 고기만)
 G_TOL = N_BRAIN + 9 + N_MARK  # 독 내성 (독마다 하나, 0~1)
-N_PARAMS = N_BRAIN + 9 + N_MARK + N_TOX
+G_MEMO = N_BRAIN + 9 + N_MARK + N_TOX  # 쓸 수 있는 메모 칸의 수 (0~8, 소수점 아래는 버린다)
+N_PARAMS = N_BRAIN + 10 + N_MARK + N_TOX
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
@@ -188,6 +193,10 @@ class LifeConfig:
     tox_flesh: float = 0.02  # 살을 깎는 독: 진하기 1일 때 턴마다 잃는 살의 비율
     tox_dry: float = 0.02  # 말리는 독: 진하기 1일 때 턴마다 잃는 물기
     mut_tol: float = 0.03
+    # 기억 (수치는 잠정)
+    first_memo: float = 2.0  # 창세 주민의 메모 칸 수
+    memo_keep: float = 0.03  # 메모 칸 하나를 갖고 있는 데 드는 유지비 (배)
+    mut_memo: float = 0.2
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
     mut_speed: float = 0.05
     first_swim: float = 0.1
@@ -225,6 +234,7 @@ class Life:
         self.meat = np.zeros(0)  # 최근에 먹은 남의 살 (에너지로. 턴마다 옅어진다)
         self.reek = np.zeros(0)  # 몸에 밴 냄새 (1 = 다 뱀, 물에 씻기면 준다)
         self.tox = np.zeros((0, N_TOX))  # 몸에 든 독
+        self.memo = np.zeros((0, N_MEMO))  # 메모 칸에 적힌 것
         if not hasattr(planet, "carcass"):
             planet.carcass = np.zeros(planet.land.shape)  # 칸마다 남은 주검의 살
             planet.rot = np.zeros(planet.land.shape)  # 그 주검이 썩은 정도 (0~1)
@@ -265,6 +275,7 @@ class Life:
         self.meat = np.concatenate([self.meat, np.zeros(k)])
         self.reek = np.concatenate([self.reek, np.ones(k)])
         self.tox = np.concatenate([self.tox, np.zeros((k, N_TOX))])
+        self.memo = np.concatenate([self.memo, np.zeros((k, N_MEMO))])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
@@ -305,6 +316,7 @@ class Life:
         genome[:, G_NOSE] = 1.0
         genome[:, G_FUR] = cfg.first_fur
         genome[:, G_DIET] = cfg.first_diet
+        genome[:, G_MEMO] = cfg.first_memo
         genome[:, G_TOL : G_TOL + N_TOX] = 0.0
         genome[:, G_SCENT] = 1.0
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
@@ -369,7 +381,7 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None], np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)), hue], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None], np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)), hue, self.memo], axis=1).astype(np.float32)
 
     def feel(self, body=None):
         """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
@@ -414,9 +426,11 @@ class Life:
         n, g = self.n, self.genome
         a = N_IN * N_HID
         b = a + N_HID
-        c = b + N_HID * N_ACTIONS
+        c = b + N_HID * N_OUT
         h = np.tanh(np.matmul(g[:, :a].reshape(n, N_HID, N_IN), inp[:, :, None])[:, :, 0] + g[:, a:b])
-        logits = np.matmul(g[:, b:c].reshape(n, N_ACTIONS, N_HID), h[:, :, None])[:, :, 0] + g[:, c:N_BRAIN]
+        out = np.matmul(g[:, b:c].reshape(n, N_OUT, N_HID), h[:, :, None])[:, :, 0] + g[:, c:N_BRAIN]
+        logits = out[:, :N_ACTIONS]
+        self.memo = np.tanh(out[:, N_ACTIONS:]) * (np.arange(N_MEMO)[None, :] < np.floor(g[:, G_MEMO])[:, None])  # 쓸 수 있는 칸에만 적힌다
         # 뷰어용: 이번 턴에 본 것, 가운데 층의 값, 행동마다의 확률 (계산에는 쓰지 않는다)
         pr = np.exp(logits - logits.max(axis=1, keepdims=True))
         pr /= pr.sum(axis=1, keepdims=True)
@@ -449,7 +463,7 @@ class Life:
             conc = self.tox / np.maximum(body, 1e-9)[:, None]  # 몸에 든 독의 진하기
             numb = 1.0 - np.clip(conc[:, 1], 0.0, 0.9)  # 굼뜨게 하는 독: 걸음과 무는 힘이 준다
             self.meat *= cfg.meat_fade
-            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.tol_keep * tol.sum(axis=1)) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
+            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.tol_keep * tol.sum(axis=1)) * (1.0 + cfg.memo_keep * np.floor(self.genome[:, G_MEMO])) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
             depth = self.depth()
             legs = cfg.wade_depth * body ** (1.0 / 3.0)  # 걸어서 건널 수 있는 깊이
             ground = np.maximum(p.elev, 0.0)
@@ -583,6 +597,7 @@ class Life:
                         child[:, G_SIZE] = np.clip(self.genome[winners, G_SIZE] * np.exp(self.rng.standard_normal(k) * cfg.mut_size), 0.01, 100.0)
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
+                        child[:, G_MEMO] = np.clip(self.genome[winners, G_MEMO] + self.rng.standard_normal(k) * cfg.mut_memo, 0.0, float(N_MEMO))
                         child[:, G_DIET] = np.clip(self.genome[winners, G_DIET] + self.rng.standard_normal(k) * cfg.mut_diet, 0.0, 1.0)
                         child[:, G_TOL : G_TOL + N_TOX] = np.clip(self.genome[winners, G_TOL : G_TOL + N_TOX] + self.rng.standard_normal((k, N_TOX)) * cfg.mut_tol, 0.0, 1.0)
                         child[:, G_FUR] = np.clip(self.genome[winners, G_FUR] + self.rng.standard_normal(k) * cfg.mut_fur, 0.0, 2.0)
@@ -647,7 +662,7 @@ class Life:
                 np.add.at(p.carcass, (self.y[dead], self.x[dead]), left)
                 p.rot[self.y[dead], self.x[dead]] = before / np.maximum(p.carcass[self.y[dead], self.x[dead]], 1e-9)
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "memo", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
