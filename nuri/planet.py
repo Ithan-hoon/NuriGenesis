@@ -346,8 +346,8 @@ class Planet:
         g = self.gene[y, x]
         s = g[..., 7:10].copy()
         kind = np.clip(g[..., 6].astype(np.int64), 0, 2)
-        s[np.arange(len(kind)), kind] += np.clip(g[..., 5], 0.0, 1.0)
-        return np.clip(s, 0.0, 1.0) * (self.plant[y, x] > 0.02)[:, None]
+        s += (np.arange(3) == kind[..., None]) * np.clip(g[..., 5], 0.0, 1.0)[..., None]
+        return np.clip(s, 0.0, 1.0) * (self.plant[y, x] > 0.02)[..., None]
 
     def sow(self, n: int = 2) -> tuple[int, int]:
         """첫 식물을 한 곳에 심는다 (그 식물이 가장 잘 자랄 자리)."""

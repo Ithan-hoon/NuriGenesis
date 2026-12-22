@@ -40,6 +40,7 @@
   신선한 주검에서는 살 냄새가, 썩은 주검에서는 썩는 냄새가 난다.
 - 독: 세 가지 (살을 깎는 독, 굼뜨게 하는 독, 말리는 독). 먹으면 몸에 쌓이고 턴마다 빠진다. 해는 몸에 든 독의 진하기(독 ÷ 몸 크기)에 비례한다.
   식물의 색: 식물은 기능 없는 색 유전자를 가진다. 눈의 자리마다 그 자리에 보이는 식물의 색이 들어온다 (−1 = 누런빛, 0 = 풀빛이거나 식물이 없음, +1 = 푸른빛).
+  주검은 눈에 보인다 (눈의 자리마다 그 자리에 놓인 주검의 양). 식물의 냄새도 다른 냄새처럼 멀리서 8방향으로 온다 (발밑의 것은 따로 또렷이 맡는다).
   식물의 냄새: 독은 제 종류의 냄새를 내고, 식물은 그와 별개로 타고난 냄새 셋을 가진다. 주민은 발밑 식물의 냄새 셋(둘을 합친 것)을 맡는다.
   그래서 독이 든 식물은 냄새를 감출 수 없지만, 독 없는 식물이 독 냄새를 흉내 낼 수는 있다.
   내성(독마다 유전자 하나)이 높으면 빨리 빠진다. 내성에는 유지비가 든다. 식물은 유전자에 따라 독을 만들고, 썩은 주검에는 말리는 독이 생긴다.
@@ -84,7 +85,7 @@ SMELL_DIR = np.rint(np.arctan2(SMELL_OX, -SMELL_OY) / (np.pi / 4.0)).astype(np.i
 N_SMELL = 3 * 8  # 8방향 × (냄새의 세기, 낯선 냄새, 살 냄새)
 N_MARK = 4  # 몸 냄새 표식의 숫자 개수
 N_TOX = 3  # 독의 종류: 0 = 살을 깎는 독, 1 = 굼뜨게 하는 독, 2 = 말리는 독
-N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX + 3 + N_EYE + 8  # (맨 끝 8개 = 메모 칸에서 읽은 것) # (그 뒤 3개 = 발밑 식물의 냄새, 맨 끝 25개 = 눈에 보이는 식물의 색) (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
+N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX + 3 + N_EYE + 8 + N_EYE + 3 * 8  # (그 뒤 25개 = 눈에 보이는 주검, 맨 끝 24개 = 8방향 × 식물의 냄새 셋) # (맨 끝 8개 = 메모 칸에서 읽은 것) # (그 뒤 3개 = 발밑 식물의 냄새, 맨 끝 25개 = 눈에 보이는 식물의 색) (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
 N_HID = 32  # 가운데 층의 최대 칸 수 (쓸 수 있는 칸 수는 유전자)
 N_MEMO = 8  # 메모 칸의 최대 개수
 N_OUT = N_ACTIONS + N_MEMO  # 뇌가 내놓는 것: 행동마다의 점수 + 메모 칸에 적을 것
@@ -125,7 +126,7 @@ class LifeConfig:
     diag_factor: float = 1.4142135623730951
     cost_mouth: float = 0.1
     cost_repro: float = 2.0
-    child_frac: float = 0.5
+    child_frac: float = 0.3  # 새끼에게 주는 에너지의 비율 (사용자 결정, 12-23. 전에는 0.5)
     max_age: int = 4000  # 세계의 두 해
     body_mode: bool = True  # 끄면 몸이 없는 첫 판과 같다
     flesh_energy: float = 2.0  # 살 1을 만드는 데 드는 에너지 (살을 태우면 이만큼 돌아온다)
@@ -374,6 +375,7 @@ class Life:
         pl = p.plant[ys, xs]
         plant = mean(pl)
         hue = (np.bincount(idx, weights=pl * (2.0 * p.gene[ys, xs, 10] - 1.0), minlength=n * N_EYE) / np.maximum(np.bincount(idx, weights=pl, minlength=n * N_EYE), 1e-9)).reshape(n, N_EYE)  # 식물의 색 (많은 쪽의 색이 더 보인다)
+        seen_dead = np.bincount(idx, weights=p.carcass[ys, xs] / FLESH, minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 주검 (몸 크기로 친 양의 합)
         o = occ[ys, xs]
         others = np.bincount(idx, weights=np.where(o >= 0, body[np.maximum(o, 0)], 0.0), minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 몸의 합
         # 높낮이: 내 자리보다 얼마나 높은가 (절벽 높이를 1로).
@@ -385,7 +387,7 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None], np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)), hue, self.memo], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None], np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)), hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
 
     def feel(self, body=None):
         """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
@@ -423,6 +425,9 @@ class Life:
         r = self.p.rot[ys, xs]
         di = (np.arange(n)[:, None] * 8 + (SMELL_DIR[None, :] - self.face[:, None]) % 8).ravel()
         out[2] = out[2] + np.bincount(di, weights=(s * (1.0 - r)).ravel(), minlength=n * 8).reshape(n, 8)
+        # 식물의 냄새도 주검의 냄새처럼 멀리서 온다: 8방향 × 냄새 셋 (식물이 많을수록 세다)
+        ps = self.p.plant_smell(ys, xs) * (self.p.plant[ys, xs] / SMELL_D2[None, :])[:, :, None]
+        self._plant_far = np.concatenate([np.tanh(nose * np.bincount(di, weights=ps[:, :, q].ravel(), minlength=n * 8).reshape(n, 8)) for q in range(3)], axis=1)
         self._rot_smell = np.tanh(nose * np.bincount(di, weights=(s * r).ravel(), minlength=n * 8).reshape(n, 8))
         return np.concatenate([np.tanh(nose * v) for v in out], axis=1)
 

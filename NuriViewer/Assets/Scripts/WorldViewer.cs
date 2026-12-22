@@ -36,7 +36,7 @@ public class WorldViewer : MonoBehaviour
     int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
     int nHid = 16;                      // 가운데 층의 칸 수 (v15부터 32, 쓸 수 있는 칸 수는 주민마다 다르다)
     int MindSize { get { return nIn + nHid + nAct; } }   // 본 것 + 가운데 층 + 행동별 확률
-    const int MaxMind = 220;
+    const int MaxMind = 300;
 
     // 한 프레임의 주민들
     class Crowd
@@ -184,8 +184,8 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 15) throw new Exception("모르는 형식 버전: " + version);
-            nIn = version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
+            if (version < 2 || version > 16) throw new Exception("모르는 형식 버전: " + version);
+            nIn = version >= 16 ? 229 : version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 8 ? 7 : version >= 7 ? 12 : 11;
             nHid = version >= 15 ? 32 : 16;
             mindAt = version >= 15 ? 36 : version >= 14 ? 35 : version >= 11 ? 34 : version >= 10 ? 27 : version >= 9 ? 25 : version >= 8 ? 22 : 20;   // v8: 향한 쪽과 시야각이 더해짐
@@ -513,6 +513,7 @@ public class WorldViewer : MonoBehaviour
         GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), string.Format("움직이기 전에 눈으로 본 것  (흰 점 = 자기, 위 = 향한 쪽)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
         var dark = new Color(0.16f, 0.16f, 0.17f);
         string[] names = { "식물", "다른 주민", "높낮이", "물" };
+        if (version >= 16) names[1] = "주민과 주검";
         for (int g = 0; g < 4; g++)
         {
             float gx = x0 + 10f + g * 100f, gy = y0 + 50f;
@@ -541,6 +542,12 @@ public class WorldViewer : MonoBehaviour
                 else if (g == 1) c = v <= 0f ? dark : Color.Lerp(new Color(0.5f, 0.2f, 0.4f), new Color(1f, 0.55f, 0.95f), Mathf.Clamp01(v));
                 else if (g == 2) c = v >= 0f ? Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(1f, 0.55f, 0.15f), v) : Color.Lerp(new Color(0.35f, 0.33f, 0.3f), new Color(0.15f, 0.3f, 0.5f), -v);
                 else c = Color.Lerp(dark, new Color(0.25f, 0.6f, 1f), v);
+                if (g == 1 && version >= 16)
+                {
+                    // 주검도 눈에 보인다: 검붉게 덧칠한다
+                    float cv = Mathf.Clamp01((sbyte)now.mind[b + 180 + k] / 127f * 2f);
+                    if (cv > 0f) c = Color.Lerp(c, new Color(0.7f, 0.08f, 0.08f), Mathf.Sqrt(cv));
+                }
                 // 실제 시야각대로 펼친 부채꼴 위에 그린다 (위 = 향한 쪽)
                 // 자리 하나 = 부채꼴의 한 조각. 조각 안을 잘게 찍어 채운다.
                 for (int u = 0; u < 4; u++)
@@ -928,6 +935,20 @@ public class WorldViewer : MonoBehaviour
                         GUILayout.Label(string.Format("몸에 든 독 (내성)\n살을 깎는 독 {0:0}% ({3:0.00})\n굼뜨게 하는 독 {1:0}% ({4:0.00})\n말리는 독 {2:0}% ({5:0.00})", now.tox[s3] / 2.55f, now.tox[s3 + 1] / 2.55f, now.tox[s3 + 2] / 2.55f, now.tol[s3] / 255f, now.tol[s3 + 1] / 255f, now.tol[s3 + 2] / 255f));
                         float fc = (sbyte)now.mind[mb + 139] / 127f, fr = (sbyte)now.mind[mb + 140] / 127f;
                         if (version >= 14) GUILayout.Label("메모 칸 " + now.memo[selIndex] + "개" + (version >= 15 ? "   뇌의 크기 " + now.hid[selIndex] + "칸" : ""));
+                        if (version >= 16)
+                        {
+                            // 멀리서 오는 식물의 냄새: 종류마다 가장 센 쪽
+                            string[] dirName = { "앞", "앞오른", "오른", "뒤오른", "뒤", "뒤왼", "왼", "앞왼" };
+                            string far = "멀리서 오는 풀 냄새";
+                            string[] kn = { "살 깎는 독", "굼뜨는 독", "말리는 독" };
+                            for (int q = 0; q < 3; q++)
+                            {
+                                int best = 0; float bv = 0f;
+                                for (int d = 0; d < 8; d++) { float v = Mathf.Max(0, (sbyte)now.mind[mb + 205 + q * 8 + d]) / 1.27f; if (v > bv) { bv = v; best = d; } }
+                                far += string.Format("\n{0} {1:0}%{2}", kn[q], bv, bv > 0.5f ? " (" + dirName[best] + ")" : "");
+                            }
+                            GUILayout.Label(far);
+                        }
                         if (version >= 12) GUILayout.Label(string.Format("발밑 풀의 냄새\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
                         if (fc > 0.01f) GUILayout.Label(string.Format("발밑에 주검 (썩은 정도 {0:0}%)", fr * 100f));
                     }
