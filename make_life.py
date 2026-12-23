@@ -202,6 +202,8 @@ for step in range(1, a.years * year + 1):
                 else:
                     print(f"        {name}: 없음", flush=True)
         acc.clear()
+        if died_out:
+            break  # 주민이 없는 세계를 끝까지 돌리지 않는다
 if rec:
     rec.close()
 
