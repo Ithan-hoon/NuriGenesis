@@ -226,6 +226,38 @@ class LifeConfig:
     mut_sigma: float = 0.05
 
 
+class _Genome:
+    """주민들의 유전자를 한 장의 표처럼 읽게 해 주는 창 (주민 × N_PARAMS).
+
+    실제로는 둘로 나뉘어 있다: 뇌의 연결 (`Life.brain`, 주민 × N_BRAIN)과 몸의 유전자 (`Life.traits`).
+    뇌는 한 마리에 7천 개가 넘어서, 태어나고 죽을 때마다 통째로 복사하면 그것만으로 느리다. 그래서 뇌는 그래픽카드에 둘 수 있게 따로 둔다.
+    읽는 법은 전과 같다: `genome[:, G_SIZE]`, `genome[누구, G_TOL : G_TOL + 3]` (몸의 유전자), `genome[누구]` (한 줄 전체).
+    """
+
+    def __init__(self, life):
+        self.life = life
+
+    @property
+    def shape(self):
+        return (self.life.traits.shape[0], N_PARAMS)
+
+    def __len__(self):
+        return self.life.traits.shape[0]
+
+    def __getitem__(self, key):
+        life = self.life
+        if isinstance(key, tuple):
+            rows, col = key
+            if isinstance(col, slice):
+                assert col.start is not None and col.start >= N_BRAIN, "뇌의 연결은 Life.brain으로 읽는다"
+                col = slice(col.start - N_BRAIN, None if col.stop is None else col.stop - N_BRAIN, col.step)
+            else:
+                assert col >= N_BRAIN, "뇌의 연결은 Life.brain으로 읽는다"
+                col = col - N_BRAIN
+            return life.traits[rows, col]
+        return np.concatenate([life._brain_rows(key), life.traits[key]], axis=1)  # 한 줄 전체 (뇌 + 몸의 유전자)
+
+
 class Life:
     def __init__(self, planet, cfg: LifeConfig | None = None):
         self.p = planet
@@ -258,7 +290,8 @@ class Life:
         self.face = np.zeros(0, dtype=np.int64)  # 향한 쪽 (0 = 북, 시계 방향으로 8방향)
         self.age = np.zeros(0, dtype=np.int64)
         self.gen = np.zeros(0, dtype=np.int64)
-        self.genome = np.zeros((0, N_PARAMS), dtype=np.float32)
+        self.brain = np.zeros((0, N_BRAIN), dtype=np.float32)  # 뇌의 연결 (그래픽카드를 쓰면 거기에 둔다)
+        self.traits = np.zeros((0, N_PARAMS - N_BRAIN), dtype=np.float32)  # 몸의 유전자
         self.last_action = np.zeros(0, dtype=np.uint8)
         self.last_mind = np.zeros((0, N_MIND), dtype=np.uint8)
         self._spawn_random(cfg.init_pop)
@@ -266,6 +299,64 @@ class Life:
     @property
     def n(self) -> int:
         return int(self.ids.shape[0])
+
+    # ── 유전자: 뇌와 몸의 유전자를 따로 담는다 (읽을 때는 self.genome으로 전과 같이) ──
+    @property
+    def genome(self):
+        return _Genome(self)
+
+    @genome.setter
+    def genome(self, full) -> None:
+        full = np.asarray(full, dtype=np.float32)
+        self.genome_width = full.shape[1]  # 옛 기록은 유전자 수가 다를 수 있다
+        self.brain = np.ascontiguousarray(full[:, :N_BRAIN])
+        t = full[:, N_BRAIN:]
+        self.traits = np.zeros((len(full), N_PARAMS - N_BRAIN), dtype=np.float32)
+        k = min(t.shape[1], self.traits.shape[1])
+        self.traits[:, :k] = t[:, :k]  # 모자란 유전자는 0
+
+    def _on_gpu(self) -> bool:
+        return not isinstance(self.brain, np.ndarray)
+
+    def _brain_rows(self, key) -> np.ndarray:
+        if not self._on_gpu():
+            return self.brain[key]
+        import torch
+
+        key = torch.from_numpy(np.ascontiguousarray(key)).to(self.brain.device) if isinstance(key, np.ndarray) else key
+        return self.brain[key].cpu().numpy()
+
+    def _add_genomes(self, full: np.ndarray) -> None:
+        self.traits = np.concatenate([self.traits, full[:, N_BRAIN:]])
+        if self._on_gpu():
+            import torch
+
+            self.brain = torch.cat([self.brain, torch.from_numpy(np.ascontiguousarray(full[:, :N_BRAIN])).to(self.brain.device)])
+        else:
+            self.brain = np.concatenate([self.brain, full[:, :N_BRAIN]])
+
+    def _keep_genomes(self, keep: np.ndarray) -> None:
+        self.traits = self.traits[keep]
+        if self._on_gpu():
+            import torch
+
+            self.brain = self.brain[torch.from_numpy(keep).to(self.brain.device)]
+        else:
+            self.brain = self.brain[keep]
+
+    def __getstate__(self):
+        d = dict(self.__dict__)
+        full = np.concatenate([self._brain_rows(slice(None)), self.traits], axis=1)
+        for k in ("brain", "traits", "gpu"):
+            d.pop(k, None)
+        d["genome"] = full  # 저장하는 모양은 전과 같다 (주민 × N_PARAMS, NumPy)
+        return d
+
+    def __setstate__(self, d):
+        full = d.pop("genome")
+        self.__dict__.update(d)
+        self.gpu = None
+        self.genome = full
 
     def _occupancy(self) -> np.ndarray:
         occ = np.full((self.H, self.W), -1, dtype=np.int64)
@@ -294,7 +385,7 @@ class Life:
         self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
         self.gen = np.concatenate([self.gen, gen])
-        self.genome = np.concatenate([self.genome, genome])
+        self._add_genomes(genome)
         self.last_action = np.concatenate([self.last_action, np.full(k, 255, dtype=np.uint8)])
         self.last_mind = np.concatenate([self.last_mind, np.zeros((k, N_MIND), dtype=np.uint8)])
 
@@ -462,9 +553,26 @@ class Life:
         a = N_IN * N_HID
         b = a + N_HID
         c = b + N_HID * N_OUT
-        h = np.tanh(np.matmul(g[:, :a].reshape(n, N_HID, N_IN), inp[:, :, None])[:, :, 0] + g[:, a:b])
-        h = h * (np.arange(N_HID)[None, :] < np.floor(g[:, G_HID])[:, None])  # 쓸 수 있는 칸만 일한다
-        out = np.matmul(g[:, b:c].reshape(n, N_OUT, N_HID), h[:, :, None])[:, :, 0] + g[:, c:N_BRAIN]
+        usable = np.arange(N_HID)[None, :] < np.floor(g[:, G_HID])[:, None]  # 쓸 수 있는 칸만 일한다
+        if getattr(self, "gpu", None) is not None:  # 뇌를 그래픽카드에서 (같은 계산. 32비트 끝자리의 반올림은 다를 수 있다)
+            import torch
+
+            if not self._on_gpu():
+                self.brain = torch.from_numpy(self.brain).to(self.gpu.dev)
+            w = self.brain
+            dev = w.device
+            x = torch.from_numpy(np.ascontiguousarray(inp)).to(dev)
+            ht = torch.tanh(torch.bmm(w[:, :a].reshape(n, N_HID, N_IN), x[:, :, None])[:, :, 0] + w[:, a:b])
+            ht = ht * torch.from_numpy(usable).to(dev)
+            ot = torch.bmm(w[:, b:c].reshape(n, N_OUT, N_HID), ht[:, :, None])[:, :, 0] + w[:, c:N_BRAIN]
+            h, out = ht.cpu().numpy(), ot.cpu().numpy()
+        else:
+            if self._on_gpu():
+                self.brain = self.brain.cpu().numpy()
+            w = self.brain
+            h = np.tanh(np.matmul(w[:, :a].reshape(n, N_HID, N_IN), inp[:, :, None])[:, :, 0] + w[:, a:b])
+            h = h * usable
+            out = np.matmul(w[:, b:c].reshape(n, N_OUT, N_HID), h[:, :, None])[:, :, 0] + w[:, c:N_BRAIN]
         logits = out[:, :N_ACTIONS]
         self.memo = np.tanh(out[:, N_ACTIONS:]) * (np.arange(N_MEMO)[None, :] < np.floor(g[:, G_MEMO])[:, None])  # 쓸 수 있는 칸에만 적힌다
         # 뷰어용: 이번 턴에 본 것, 가운데 층의 값, 행동마다의 확률 (계산에는 쓰지 않는다)
@@ -702,8 +810,9 @@ class Life:
                 np.add.at(p.carcass, (self.y[dead], self.x[dead]), left)
                 p.rot[self.y[dead], self.x[dead]] = before / np.maximum(p.carcass[self.y[dead], self.x[dead]], 1e-9)
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "memo", "walk", "face", "age", "gen", "genome", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "memo", "walk", "face", "age", "gen", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
+                self._keep_genomes(keep)
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
         # 주검은 썩으면서 조금씩 흙으로 돌아간다

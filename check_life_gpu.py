@@ -18,9 +18,7 @@ p.add_argument("--device", default="")
 a = p.parse_args()
 
 w, life = pickle.loads(Path(a.state).read_bytes())
-g = life.genome
-if g.shape[1] != L.N_PARAMS:  # 옛 기록: 모자란 유전자는 0으로 (속도만 재는 용도)
-    life.genome = np.concatenate([g, np.zeros((len(g), L.N_PARAMS - g.shape[1]), dtype=g.dtype)], axis=1)
+# 옛 기록의 모자란 유전자는 읽을 때 0으로 채워진다 (속도만 재는 용도)
 for k, v in L.LifeConfig().__dict__.items():
     if not hasattr(life.cfg, k):
         setattr(life.cfg, k, v)

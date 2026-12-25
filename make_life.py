@@ -49,7 +49,7 @@ resumed = None
 if a.resume:
     w, resumed = pickle.loads(Path(a.resume).read_bytes())
     g, k = resumed.genome, len(resumed.genome)
-    if g.shape[1] != life_mod.N_PARAMS:
+    if getattr(resumed, "genome_width", g.shape[1]) != life_mod.N_PARAMS:
         raise SystemExit("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (눈과 행동이 바뀌었다). 이어 돌릴 수 없으니 새로 시작해야 한다.")
     resumed.last_mind = np.zeros((k, life_mod.N_MIND), dtype=np.uint8)
     if not hasattr(resumed, "bitten"):
