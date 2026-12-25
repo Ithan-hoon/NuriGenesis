@@ -106,6 +106,10 @@ if a.gpu:
 
     gw = PlanetGPU(w)
     life.gpu = SenseGPU(life)
+    if rec:
+        from nuri.picture_gpu import Painter
+
+        rec.painter = Painter(w, gw.dev)
     print(f"그래픽카드로 계산: {gw.dev}", flush=True)
 for step in range(1, a.years * year + 1):
     if gw is not None:

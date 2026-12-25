@@ -110,7 +110,10 @@ class PlanetRecorder:
         self.first = False
         body = b""
         if images:
-            body = _bytes(pic.view(planet)) + _bytes(pic.heat(planet)) + _bytes(pic.kinds(planet))
+            if getattr(self, "painter", None) is not None:  # 그래픽카드로 그린다 (nuri/picture_gpu.py, 그림은 같다)
+                body = b"".join(_bytes(im) for im in self.painter.frames(planet))
+            else:
+                body = _bytes(pic.view(planet)) + _bytes(pic.heat(planet)) + _bytes(pic.kinds(planet))
         body += self._creatures()
         self.f.write(struct.pack("<ifii", planet.t, planet.season(), len(body), 1 if images else 0) + body)
         if images:
