@@ -828,7 +828,7 @@ class Life:
             left = p.carcass[ys, xs]
             gone = left * cfg.rot_away
             left = left - gone
-            p.nutr[ys, xs] = np.clip(p.nutr[ys, xs] + gone / FLESH * 0.05 * p.land[ys, xs], 0.0, 1.0)
+            p.nutr[ys, xs] = np.clip(p.nutr[ys, xs] + gone / FLESH * 0.05 * p.grow[ys, xs], 0.0, 1.0)  # 땅과 얕은 바다에서는 양분으로 돌아간다 (깊은 바다에서는 가라앉아 없어진다)
             r = p.rot[ys, xs]
             r = r + (1.0 - r) / cfg.rot_time
             tiny = left < 0.05

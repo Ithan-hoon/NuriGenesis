@@ -39,11 +39,14 @@ class PlanetGPU:
         p, cfg = planet, planet.cfg
         if not hasattr(p, "root"):
             p.root = np.zeros(p.land.shape)
+        p.wake_sea()
         f = self._up
         self.land_b = torch.from_numpy(np.ascontiguousarray(p.land)).to(self.dev)
         self.shallow = torch.from_numpy(np.ascontiguousarray(p.shallow)).to(self.dev)
         self.grow = torch.from_numpy(np.ascontiguousarray(p.grow)).to(self.dev)
         self.land = self.land_b.to(torch.float64)
+        self.sh = self.shallow.to(torch.float64)
+        self.n_sh = max(float(p.shallow.sum()), 1.0)
         self.lat, self.elev, self.coast, self.ground, self.light = f(p.lat), f(p.elev), f(p.coast), f(p.ground), f(p.light)
         self.cloud_a, self.cloud_b, self.temp_noise = f(p._cloud_a), f(p._cloud_b), f(p._temp_noise)
         # 스텝마다 바뀌지 않는 것은 미리 계산해 둔다
@@ -153,7 +156,7 @@ class PlanetGPU:
         topt, wid, th = gene[..., 0], torch.clamp(gene[..., 1], min=1.0), gene[..., 2]
         f_t = torch.exp(-(((self.temp - topt) / wid) ** 2)) * (9.0 / wid) ** cfg.width_cost
         f_m = torch.clamp((soil - (0.06 + 0.55 * th)) / 0.25, 0.0, 1.0)
-        f_n = torch.clamp((torch.where(self.shallow, cfg.sea_nutr, self.nutr) - (0.05 + 0.45 * th)) / 0.2, 0.0, 1.0)
+        f_n = torch.clamp((self.nutr - (0.05 + 0.45 * th)) / 0.2, 0.0, 1.0)
         aqua = torch.clamp(gene[..., 4], 0.0, 1.0)
         f_w = torch.where(self.shallow, aqua * self.light, 1.0 - aqua)
         return f_w * f_t * f_m * f_n * (0.45 + 1.1 * th) * (1.0 - cfg.dorm_cost * gene[..., 3]) * (1.0 - cfg.tox_cost * torch.clamp(gene[..., 5], 0.0, 1.0))
@@ -185,7 +188,14 @@ class PlanetGPU:
         d = b - old
         take = cfg.nutr_body * torch.clamp(d, min=0.0)
         give = cfg.nutr_body * cfg.nutr_back * torch.clamp(-d, min=0.0)
-        self.nutr = torch.clamp(self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr), 0.0, 1.0) * self.land
+        nutr = self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr) * self.land
+        washed = (cfg.nutr_body * (1.0 - cfg.nutr_back) * torch.clamp(-d, min=0.0) * self.land).sum()
+        nutr = nutr + self.sh * (washed / self.n_sh)
+        flow = torch.zeros_like(nutr)
+        for s in N8:
+            flow = flow + (_roll(nutr, s) - nutr) * _roll(self.sh, s)
+        nutr = nutr + self.sh * (getattr(cfg, "sea_mix", 0.05) * dt / 8.0) * flow
+        self.nutr = torch.clamp(nutr, 0.0, 1.0) * self.grow
 
         self.soil = torch.clamp(self.soil - dt * cfg.plant_drink * b * th, 0.0, 1.0)
 

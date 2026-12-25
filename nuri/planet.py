@@ -66,7 +66,8 @@ class PlanetConfig:
     first_plant: tuple = (22.0, 9.0, 0.5, 0.2, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.5)  # 첫 식물: 22도를 좋아하고, 폭 9도, 물 욕심 중간, 씨는 조금 남김, 땅에서 산다
     first_weed: tuple = (22.0, 9.0, 0.5, 0.2, 1.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.5)  # 첫 해초: 같은 식물인데 물에서 산다
     weed_depth: float = 0.15  # 해초가 자랄 수 있는 바다의 깊이 (바다의 가장 깊은 곳이 1). 얕을수록 빛이 많다
-    sea_nutr: float = 0.5  # 얕은 바다의 양분 (바닷물이 실어 와서 늘 이만큼)
+    sea_nutr: float = 0.5  # 얕은 바다의 양분의 처음 값. 2026-12-25부터 바다도 칸마다 양분을 갖는다 (전에는 늘 이 값으로 고정)
+    sea_mix: float = 0.05  # 바닷물이 섞이는 빠르기: 스텝마다 옆 얕은 바다 칸들과의 차이가 이만큼 줄어든다
     mut_aqua: float = 0.03  # 물살이 유전자의 변이
     mut_tox: float = 0.02  # 독의 양의 변이 (0~1)
     mut_toxkind: float = 0.05  # 독의 종류의 변이 (0~3: 0대 = 살을 깎는 독, 1대 = 굼뜨게 하는 독, 2대 = 말리는 독)
@@ -192,7 +193,8 @@ class Planet:
         self.light = np.where(self.shallow, 1.0 + self.elev / cfg.weed_depth, 1.0)  # 물속의 빛 (얕을수록 1에 가깝다)
         self.seed = np.zeros((H, W))  # 땅속에서 버티는 씨 (그 칸 식물의 것)
         self.root = np.zeros((H, W))  # 뿌리 (0~1): 우거진 채로 오래 있으면 깊어지고, 계속 뜯기면 마른다. 다시 자라는 힘은 여기서 나온다
-        self.nutr = np.where(land, cfg.nutr_start, 0.0)  # 흙의 양분
+        self.nutr = np.where(land, cfg.nutr_start, np.where(self.shallow, cfg.sea_nutr, 0.0))  # 흙의 양분, 얕은 바다에서는 물에 든 양분
+        self.sea_nutr_live = True
         self.temp = np.zeros((H, W))
         self.rain = np.zeros((H, W))
         self._climate()
@@ -291,8 +293,15 @@ class Planet:
         storm = np.clip((cloud - 0.35) * 2.2, 0.0, 3.0)
         self.rain = cfg.rain * band * near_sea * mount * storm
 
+    def wake_sea(self) -> None:
+        """옛 세계 (바다의 양분이 고정이던 때의 것)를 읽었으면 얕은 바다에 처음 양분을 채운다."""
+        if not getattr(self, "sea_nutr_live", False):
+            self.nutr = np.where(self.shallow, self.cfg.sea_nutr, self.nutr)
+            self.sea_nutr_live = True
+
     def step(self) -> None:
         cfg = self.cfg
+        self.wake_sea()
         self.t += 1
         self._climate()
         land, T = self.land, self.temp
@@ -353,7 +362,7 @@ class Planet:
         topt, wid, th = gene[..., 0], np.maximum(gene[..., 1], 1.0), gene[..., 2]
         f_t = np.exp(-(((T - topt) / wid) ** 2)) * (9.0 / wid) ** self.cfg.width_cost
         f_m = np.clip((soil - self._need(th)) / 0.25, 0.0, 1.0)
-        f_n = np.clip((np.where(self.shallow, self.cfg.sea_nutr, self.nutr) - (0.05 + 0.45 * th)) / 0.2, 0.0, 1.0)  # 빨리 자라는 식물일수록 기름진 흙이 필요하다
+        f_n = np.clip((self.nutr - (0.05 + 0.45 * th)) / 0.2, 0.0, 1.0)  # 빨리 자라는 식물일수록 기름진 흙이 필요하다
         aqua = np.clip(gene[..., 4], 0.0, 1.0)  # 물살이: 0 = 땅의 식물, 1 = 해초. 어중간하면 어디서도 잘 못 자란다
         f_w = np.where(self.shallow, aqua * self.light, 1.0 - aqua)
         return f_w * f_t * f_m * f_n * (0.45 + 1.1 * th) * (1.0 - self.cfg.dorm_cost * gene[..., 3]) * (1.0 - self.cfg.tox_cost * np.clip(gene[..., 5], 0.0, 1.0))
@@ -419,7 +428,17 @@ class Planet:
         d = b - old
         take = cfg.nutr_body * np.clip(d, 0.0, None)
         give = cfg.nutr_body * cfg.nutr_back * np.clip(-d, 0.0, None)
-        self.nutr = np.clip(self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr), 0.0, 1.0) * self.land
+        nutr = self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr) * self.land  # 바위가 삭는 것은 땅에서만
+        # 땅에서 씻겨 나간 양분 (죽은 풀의 몸에서 흙으로 돌아가지 못한 몫)은 얕은 바다로 고르게 들어간다
+        washed = (cfg.nutr_body * (1.0 - cfg.nutr_back) * np.clip(-d, 0.0, None) * self.land).sum()
+        sh = self.shallow.astype(float)
+        nutr = nutr + sh * (washed / max(float(sh.sum()), 1.0))
+        # 바닷물은 섞인다: 옆 얕은 바다 칸과 주고받는다 (준 만큼 받으니 전체 양은 그대로)
+        flow = np.zeros_like(nutr)
+        for s in N8:
+            flow += (np.roll(nutr, s, (0, 1)) - nutr) * np.roll(sh, s, (0, 1))
+        nutr = nutr + sh * (getattr(cfg, "sea_mix", 0.05) * dt / 8.0) * flow
+        self.nutr = np.clip(nutr, 0.0, 1.0) * self.grow
 
         # 물 욕심 많은 식물은 제 발밑의 흙을 말린다
         self.soil = np.clip(self.soil - dt * cfg.plant_drink * b * th, 0.0, 1.0)
