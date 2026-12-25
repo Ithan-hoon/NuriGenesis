@@ -182,14 +182,16 @@ class PlanetGPU:
         b = b + dt * (cfg.plant_grow * r * torch.maximum(b, root) * (1.0 - b) - cfg.plant_die * b * torch.clamp(stress, 0.0, 3.0))
         b = torch.where(b < 0.004, zero, torch.clamp(b, 0.0, 1.0)) * self.grow
 
+        lb, lr = getattr(cfg, "leak_bare", 1.0 - cfg.nutr_back), getattr(cfg, "leak_root", 1.0 - cfg.nutr_back)
+        leak = self.land * (lb + (lr - lb) * root) + (1.0 - self.land) * (1.0 - cfg.nutr_back)
         deeper = (b > root).to(torch.float64)
         rate = deeper * getattr(cfg, "root_grow", 0.002) + (1.0 - deeper) * getattr(cfg, "root_die", 0.001)  # 64비트로
         root = torch.clamp(root + dt * rate * (b - root), 0.0, 1.0) * self.grow
         d = b - old
         take = cfg.nutr_body * torch.clamp(d, min=0.0)
-        give = cfg.nutr_body * cfg.nutr_back * torch.clamp(-d, min=0.0)
+        give = cfg.nutr_body * (1.0 - leak) * torch.clamp(-d, min=0.0)
         nutr = self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr) * self.land
-        washed = (cfg.nutr_body * (1.0 - cfg.nutr_back) * torch.clamp(-d, min=0.0) * self.land).sum()
+        washed = (cfg.nutr_body * leak * torch.clamp(-d, min=0.0) * self.land).sum()
         nutr = nutr + self.sh * (washed / self.n_sh)
         flow = torch.zeros_like(nutr)
         for s in N8:

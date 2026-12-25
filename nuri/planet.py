@@ -67,6 +67,8 @@ class PlanetConfig:
     first_weed: tuple = (22.0, 9.0, 0.5, 0.2, 1.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.5)  # 첫 해초: 같은 식물인데 물에서 산다
     weed_depth: float = 0.15  # 해초가 자랄 수 있는 바다의 깊이 (바다의 가장 깊은 곳이 1). 얕을수록 빛이 많다
     sea_nutr: float = 0.5  # 얕은 바다의 양분의 처음 값. 2026-12-25부터 바다도 칸마다 양분을 갖는다 (전에는 늘 이 값으로 고정)
+    leak_root: float = 0.05  # 뿌리가 꽉 찬 땅에서 풀이 죽을 때 씻겨 나가는 양분의 비율 (뿌리가 흙을 붙잡는다)
+    leak_bare: float = 0.40  # 뿌리가 없는 땅에서 씻겨 나가는 비율. 그 사이는 뿌리에 따라 곧게 잇는다 (2026-12-26 전에는 어디서나 1 - nutr_back = 0.2)
     sea_mix: float = 0.05  # 바닷물이 섞이는 빠르기: 스텝마다 옆 얕은 바다 칸들과의 차이가 이만큼 줄어든다
     mut_aqua: float = 0.03  # 물살이 유전자의 변이
     mut_tox: float = 0.02  # 독의 양의 변이 (0~1)
@@ -424,13 +426,15 @@ class Planet:
         b = np.where(b < 0.004, 0.0, np.clip(b, 0.0, 1.0)) * self.grow
 
         # 양분: 자란 만큼 흙에서 가져가고, 죽은 만큼 (대부분) 흙으로 돌아간다. 바위가 삭아 아주 천천히 새로 생긴다.
+        lb, lr = getattr(cfg, "leak_bare", 1.0 - cfg.nutr_back), getattr(cfg, "leak_root", 1.0 - cfg.nutr_back)
+        leak = np.where(self.land, lb + (lr - lb) * root, 1.0 - cfg.nutr_back)  # 땅은 뿌리만큼 붙잡는다. 바다는 늘 nutr_back만큼 돌아온다
         self.root = np.clip(root + dt * np.where(b > root, getattr(cfg, "root_grow", 0.002), getattr(cfg, "root_die", 0.001)) * (b - root), 0.0, 1.0) * self.grow
         d = b - old
         take = cfg.nutr_body * np.clip(d, 0.0, None)
-        give = cfg.nutr_body * cfg.nutr_back * np.clip(-d, 0.0, None)
+        give = cfg.nutr_body * (1.0 - leak) * np.clip(-d, 0.0, None)
         nutr = self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr) * self.land  # 바위가 삭는 것은 땅에서만
         # 땅에서 씻겨 나간 양분 (죽은 풀의 몸에서 흙으로 돌아가지 못한 몫)은 얕은 바다로 고르게 들어간다
-        washed = (cfg.nutr_body * (1.0 - cfg.nutr_back) * np.clip(-d, 0.0, None) * self.land).sum()
+        washed = (cfg.nutr_body * leak * np.clip(-d, 0.0, None) * self.land).sum()
         sh = self.shallow.astype(float)
         nutr = nutr + sh * (washed / max(float(sh.sum()), 1.0))
         # 바닷물은 섞인다: 옆 얕은 바다 칸과 주고받는다 (준 만큼 받으니 전체 양은 그대로)
