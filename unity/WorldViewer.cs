@@ -82,6 +82,7 @@ public class WorldViewer : MonoBehaviour
 
     bool active = true;
     bool playing = true;
+    bool follow = false;     // 돌고 있는 기록의 맨 끝을 따라간다
     int mode = 0;            // 0 모습, 1 기온, 2 식물 종류, 3 지형
     float pos = 0f;
     int shown = -1, shownImage = -1;
@@ -359,7 +360,8 @@ public class WorldViewer : MonoBehaviour
         scanTimer += Time.unscaledDeltaTime;
         if (scanTimer > 0.5f) { scanTimer = 0f; Scan(); }
         if (frameCount == 0) return;
-        if (playing)
+        if (follow) pos = frameCount - 1;
+        else if (playing)
         {
             pos += Time.unscaledDeltaTime * Mathf.Pow(2f, speedExp);
             if (pos >= frameCount) pos = 0f;   // 끝나면 처음부터
@@ -795,7 +797,7 @@ public class WorldViewer : MonoBehaviour
         {
             if (ev.keyCode == KeyCode.Space) { playing = !playing; ev.Use(); }
             else if (ev.keyCode == KeyCode.RightArrow) { playing = false; pos = Mathf.Min((int)pos + 1, frameCount - 1); ev.Use(); }
-            else if (ev.keyCode == KeyCode.LeftArrow) { playing = false; pos = Mathf.Max((int)pos - 1, 0); ev.Use(); }
+            else if (ev.keyCode == KeyCode.LeftArrow) { playing = false; follow = false; pos = Mathf.Max((int)pos - 1, 0); ev.Use(); }
             else if (ev.keyCode == KeyCode.Alpha1) { mode = 0; ev.Use(); }
             else if (ev.keyCode == KeyCode.Alpha2) { mode = 1; ev.Use(); }
             else if (ev.keyCode == KeyCode.Alpha3) { mode = 2; ev.Use(); }
@@ -888,12 +890,13 @@ public class WorldViewer : MonoBehaviour
 
             GUILayout.Label(string.Format("프레임 {0} / {1}", (int)pos + 1, frameCount));
             float np = GUILayout.HorizontalSlider(pos, 0f, Mathf.Max(1, frameCount - 1));
-            if (Mathf.Abs(np - pos) > 0.001f) { pos = np; playing = false; }
+            if (Mathf.Abs(np - pos) > 0.001f) { pos = np; playing = false; follow = false; }
             GUILayout.Space(6);
 
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(playing ? "정지" : "재생")) playing = !playing;
-            if (GUILayout.Button("처음으로")) pos = 0f;
+            if (GUILayout.Button("처음으로")) { pos = 0f; follow = false; }
+            if (GUILayout.Button(follow ? "따라가는 중 (끄기)" : "지금 따라가기")) follow = !follow;
             GUILayout.EndHorizontal();
             GUILayout.Label(string.Format("빠르기: 초당 {0:0.#} 프레임", Mathf.Pow(2f, speedExp)));
             speedExp = GUILayout.HorizontalSlider(speedExp, 0f, 10f);
