@@ -101,6 +101,7 @@ died_out = False
 gw = None
 life.gpu = None
 if a.gpu:
+    import torch
     from nuri.life_gpu import SenseGPU
     from nuri.planet_gpu import PlanetGPU
 
@@ -114,6 +115,8 @@ if a.gpu:
 for step in range(1, a.years * year + 1):
     if gw is not None:
         gw.run(1)  # 주민이 건드린 세계를 올리고, 한 스텝 돌리고, 내린다
+        if step % 200 == 0:
+            torch.cuda.empty_cache()  # 주민 수가 바뀔 때마다 PyTorch가 잡아 둔 메모리가 쌓인다. 가끔 돌려준다 (계산에는 영향 없다)
     else:
         w.step()
     st = life.step()
