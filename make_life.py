@@ -34,7 +34,7 @@ p.add_argument("--out", default="runs/life")
 p.add_argument("--island", type=float, default=0.0, help="섬의 반지름 (세계 너비에 대한 비율, 0이면 없음)")
 p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 섬으로 옮기는 해")
 p.add_argument("--settlers", type=int, default=150)
-p.add_argument("--plant-energy", type=float, default=60.0, help="식물 1을 먹으면 얻는 에너지")
+p.add_argument("--plant-energy", type=float, default=300.0, help="식물 1을 먹으면 얻는 에너지")
 p.add_argument("--no-seed", action="store_true", help="창세 보충을 끈다 (처음 놓은 주민만으로 간다)")
 p.add_argument("--world", default="", help="키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다")
 p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)")
@@ -156,6 +156,10 @@ for step in range(1, a.years * year + 1):
             "toxic_plants": float((w.gene[..., 5][w.plant > 0.05] > 0.2).mean()) if (w.plant > 0.05).any() else 0.0,
             "plant_scent": [float(v) for v in w.gene[..., 7:10][w.plant > 0.05].mean(axis=0)] if (w.plant > 0.05).any() else [0.0, 0.0, 0.0],
             "hid_gene": float(np.floor(life.genome[:, life_mod.G_HID]).mean()) if life.n else 0.0,
+            "night_gene": float(life.genome[:, life_mod.G_NIGHT].mean()) if life.n else 0.0,
+            "night_eyes": float((life.genome[:, life_mod.G_NIGHT] > 0.5).mean()) if life.n else 0.0,
+            "root_land": float(w.root[land].mean()),
+            "plant_land": float(w.plant[land].mean()),
             "memo_gene": float(np.floor(life.genome[:, life_mod.G_MEMO]).mean()) if life.n else 0.0,
             "fur_gene": float(life.genome[:, life_mod.G_FUR].mean()) if life.n else 0.0,
             "cold": float((life.feel()[0] > 0).mean()) if life.n else 0.0,
@@ -188,7 +192,7 @@ for step in range(1, a.years * year + 1):
         print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도, 후각 {row['nose_gene']:.2f}, 냄새 세기 {row['scent_gene']:.2f}, 살 냄새 나는 주민 {row['meaty']:.0%}", flush=True)
         print(f"        털 {row['fur_gene']:.2f}, 추운 주민 {row['cold']:.0%}, 더운 주민 {row['hot']:.0%}, 추위·더위로 죽음 {row['temp_dead']}", flush=True)
         print(f"        식성 {row['diet']:.2f} (풀 쪽 {row['diet_lo']:.0%}, 고기 쪽 {row['diet_hi']:.0%}), 주검이 있는 칸 {row['carcass_cells']}, 먹은 주검 {row['carrion']:.0f}, 독으로 죽음 {row['tox_dead']}, 내성 {row['tol'][0]:.2f}/{row['tol'][1]:.2f}/{row['tol'][2]:.2f}, 독 있는 식물 {row['toxic_plants']:.0%}", flush=True)
-        print(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸", flush=True)
+        print(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸, 눈 {row['night_gene']:.2f} (밤눈 쪽 {row['night_eyes']:.0%}) | 땅의 풀 평균 {row['plant_land']:.2f}, 뿌리 평균 {row['root_land']:.2f}", flush=True)
         print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
         print(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", flush=True)
         if island.any():

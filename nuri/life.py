@@ -104,7 +104,8 @@ G_DIET = N_BRAIN + 8 + N_MARK  # 식성 (0 = 풀만, 1 = 고기만)
 G_TOL = N_BRAIN + 9 + N_MARK  # 독 내성 (독마다 하나, 0~1)
 G_MEMO = N_BRAIN + 9 + N_MARK + N_TOX  # 쓸 수 있는 메모 칸의 수 (0~8, 소수점 아래는 버린다)
 G_HID = N_BRAIN + 10 + N_MARK + N_TOX  # 쓸 수 있는 가운데 층의 칸 수 (1~32, 소수점 아래는 버린다)
-N_PARAMS = N_BRAIN + 11 + N_MARK + N_TOX
+G_NIGHT = N_BRAIN + 11 + N_MARK + N_TOX  # 눈: 0 = 낮눈 (낮에 잘 보고 밤에 못 본다), 1 = 밤눈 (그 반대). 둘 다 잘 볼 수는 없다
+N_PARAMS = N_BRAIN + 12 + N_MARK + N_TOX
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
@@ -118,8 +119,8 @@ class LifeConfig:
     init_pop: int = 300
     min_pop: int = 300  # 창세 보충: 이보다 줄면 무작위 뇌를 가진 주민을 채운다 (0이면 끔)
 
-    bite: float = 0.25  # 한 입에 뜯는 식물의 양 (칸의 식물은 0~1)
-    plant_energy: float = 60.0  # 식물 1이 주는 에너지
+    bite: float = 0.05  # 한 입에 뜯는 식물의 양 (칸의 식물은 0~1). 군락: 스무 입이면 한 칸이 바닥난다 (2026-12-25 전에는 0.25)
+    plant_energy: float = 300.0  # 식물 1이 주는 에너지. 한 입의 값은 전과 같다 (전에는 60, 한 입 0.25)
     ripe_curve: float = 1.0  # 덜 자란 풀이 싱거운 정도: 한 입의 값 ∝ (칸의 풀이 찬 정도)^이 값. 0이면 자란 정도와 상관없다
     init_energy: float = 30.0
     max_energy: float = 100.0
@@ -146,7 +147,7 @@ class LifeConfig:
     drown: float = 0.02  # 헤엄 능력 0인 주민이 깊은 물에서 스텝마다 잃는 살의 비율
     thirst: float = 0.004  # 스텝마다 마르는 물기 (20도 이하에서. 더우면 더 빨리)
     dry: float = 0.02  # 물기가 바닥났을 때 스텝마다 잃는 살의 비율
-    plant_water: float = 0.4  # 식물 1을 먹으면 차는 물기
+    plant_water: float = 2.0  # 식물 1을 먹으면 차는 물기 (한 입에 차는 양은 전과 같다. 전에는 0.4)
     mut_swim: float = 0.03
     # 뼈대와 살
     lean_die: float = 0.6  # 몸이 뼈대의 이 비율 밑으로 마르면 죽는다 (사용자 결정)
@@ -194,7 +195,7 @@ class LifeConfig:
     rot_time: float = 150.0  # 주검이 썩는 데 걸리는 턴 (이만큼 지나면 63% 썩음)
     rot_away: float = 0.005  # 주검이 턴마다 흙으로 돌아가는 비율
     rot_tox: float = 1.0  # 다 썩은 주검의 말리는 독 (살 한 몸치를 먹을 때 쌓이는 양)
-    plant_tox: float = 0.5  # 독을 가득 만든 식물 1을 먹을 때 쌓이는 양
+    plant_tox: float = 2.5  # 독을 가득 만든 식물 1을 먹을 때 쌓이는 양 (한 입에 쌓이는 양은 전과 같다. 전에는 0.5)
     tox_clear: float = 0.02  # 몸에 든 독이 턴마다 빠지는 비율 (내성 0일 때)
     tol_gain: float = 4.0  # 내성 1이면 이만큼 배로 더 빨리 빠진다
     tol_keep: float = 0.15  # 내성 1을 갖고 있는 데 드는 유지비 (배, 독마다)
@@ -202,6 +203,8 @@ class LifeConfig:
     tox_dry: float = 0.02  # 말리는 독: 진하기 1일 때 턴마다 잃는 물기
     mut_tol: float = 0.03
     # 기억 (수치는 잠정)
+    first_night: float = 0.0  # 창세 주민의 눈 (낮눈)
+    mut_night: float = 0.05
     first_hid: float = 16.0  # 창세 주민의 가운데 층 칸 수
     hid_keep: float = 0.01  # 가운데 층 한 칸을 갖고 있는 데 드는 유지비 (배)
     mut_hid: float = 0.3
@@ -329,6 +332,7 @@ class Life:
         genome[:, G_DIET] = cfg.first_diet
         genome[:, G_MEMO] = cfg.first_memo
         genome[:, G_HID] = cfg.first_hid
+        genome[:, G_NIGHT] = cfg.first_night
         genome[:, G_TOL : G_TOL + N_TOX] = 0.0
         genome[:, G_SCENT] = 1.0
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
@@ -359,6 +363,13 @@ class Life:
         sect = np.clip(np.floor((rel + fov / 2.0) / fov * N_SECT), 0, N_SECT - 1).astype(np.int64)
         ring = np.clip(np.floor((EYE_DIST[None, :] - 0.5) / reach * N_RING), 0, N_RING - 1).astype(np.int64)
         return np.where(inside, ring * N_SECT + sect, -1)
+
+    def sight(self) -> np.ndarray:
+        """지금 눈이 보이는 정도 (주민마다, 한밤의 밝기~1). 낮눈은 낮에, 밤눈은 밤에 잘 본다."""
+        dark = getattr(self.p.cfg, "night_light", 1.0)
+        d = (self.p.daylight() - dark) / max(1.0 - dark, 1e-9)  # 0 = 한밤, 1 = 한낮
+        g = np.clip(self.genome[:, G_NIGHT].astype(np.float64), 0.0, 1.0)
+        return dark + (1.0 - dark) * ((1.0 - g) * d + g * (1.0 - d))
 
     def _sense(self, occ) -> np.ndarray:
         cfg, p = self.cfg, self.p
@@ -391,7 +402,7 @@ class Life:
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
-        light = p.daylight()  # 밤에는 눈에 들어오는 것이 흐려진다 (발밑과 냄새는 그대로)
+        light = self.sight()[:, None]  # 어두우면 (밤눈은 밝으면) 눈에 들어오는 것이 흐려진다. 발밑과 냄새는 그대로
         plant, others, rise, water, hue, seen_dead = plant * light, others * light, rise * light, water * light, hue * light, seen_dead * light
         return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None] * sniffed, np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)) * sniffed, hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
 
@@ -619,6 +630,7 @@ class Life:
                         child[:, G_SIZE] = np.clip(self.genome[winners, G_SIZE] * np.exp(self.rng.standard_normal(k) * cfg.mut_size), 0.01, 100.0)
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
+                        child[:, G_NIGHT] = np.clip(self.genome[winners, G_NIGHT] + self.rng.standard_normal(k) * cfg.mut_night, 0.0, 1.0)
                         child[:, G_HID] = np.clip(self.genome[winners, G_HID] + self.rng.standard_normal(k) * cfg.mut_hid, 1.0, float(N_HID))
                         child[:, G_MEMO] = np.clip(self.genome[winners, G_MEMO] + self.rng.standard_normal(k) * cfg.mut_memo, 0.0, float(N_MEMO))
                         child[:, G_DIET] = np.clip(self.genome[winners, G_DIET] + self.rng.standard_normal(k) * cfg.mut_diet, 0.0, 1.0)

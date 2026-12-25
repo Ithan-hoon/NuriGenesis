@@ -52,8 +52,10 @@ class PlanetConfig:
     soil_dry: float = 0.0016  # 25도에서 스텝당 마르는 물기
     # 식물 (유전자: 좋아하는 기온, 견디는 폭, 물 욕심, 씨 버티기)
     plant_every: int = 4  # 식물은 이만큼의 스텝마다 한 번 계산한다
-    plant_grow: float = 0.020
-    plant_die: float = 0.006
+    plant_grow: float = 0.004  # 군락: 한 칸에 든 먹이가 5배이고 자라는 속도는 5분의 1 (2026-12-25 전에는 0.020)
+    plant_die: float = 0.0012  # 자라는 속도와 같이 5분의 1 (전에는 0.006)
+    root_grow: float = 0.002  # 뿌리가 깊어지는 빠르기 (잎이 뿌리보다 무성할 때, 스텝당)
+    root_die: float = 0.001  # 뿌리가 마르는 빠르기 (잎이 뿌리보다 적을 때, 스텝당)
     seed_rate: float = 0.080  # 다 자란 식물이 스텝당 옆 칸에 씨를 보낼 확률
     seed_far: float = 0.04  # 씨가 멀리 날아갈 확률
     invade: float = 0.6  # 이미 식물이 있는 칸에 들어설 확률 (그 자리에서 더 잘 자라는 만큼)
@@ -189,6 +191,7 @@ class Planet:
         self.grow = land | self.shallow  # 식물이 자랄 수 있는 곳
         self.light = np.where(self.shallow, 1.0 + self.elev / cfg.weed_depth, 1.0)  # 물속의 빛 (얕을수록 1에 가깝다)
         self.seed = np.zeros((H, W))  # 땅속에서 버티는 씨 (그 칸 식물의 것)
+        self.root = np.zeros((H, W))  # 뿌리 (0~1): 우거진 채로 오래 있으면 깊어지고, 계속 뜯기면 마른다. 다시 자라는 힘은 여기서 나온다
         self.nutr = np.where(land, cfg.nutr_start, 0.0)  # 흙의 양분
         self.temp = np.zeros((H, W))
         self.rain = np.zeros((H, W))
@@ -394,7 +397,10 @@ class Planet:
         H, W = self.land.shape
         T, soil, b, g = self.temp, self.soil, self.plant, self.gene
         topt, wid, th = g[..., 0], g[..., 1], g[..., 2]
-        have = b > 0
+        if not hasattr(self, "root"):
+            self.root = np.zeros((H, W))
+        root = self.root
+        have = (b > 0) | (root > 0.02)  # 잎이 다 뜯겨도 뿌리가 살아 있으면 다시 난다
         r = np.where(have, self.vigor(g), 0.0)
         need = self._need(th)
         stress = (
@@ -405,10 +411,11 @@ class Planet:
             + (self.water > 0.6) * 2.0
         )
         old = b
-        b = b + dt * (cfg.plant_grow * r * b * (1.0 - b) - cfg.plant_die * b * np.clip(stress, 0.0, 3.0))
+        b = b + dt * (cfg.plant_grow * r * np.maximum(b, root) * (1.0 - b) - cfg.plant_die * b * np.clip(stress, 0.0, 3.0))  # 자라는 힘 = 뿌리(와 잎) × 그 자리의 기온·물기·흙의 양분
         b = np.where(b < 0.004, 0.0, np.clip(b, 0.0, 1.0)) * self.grow
 
         # 양분: 자란 만큼 흙에서 가져가고, 죽은 만큼 (대부분) 흙으로 돌아간다. 바위가 삭아 아주 천천히 새로 생긴다.
+        self.root = np.clip(root + dt * np.where(b > root, getattr(cfg, "root_grow", 0.002), getattr(cfg, "root_die", 0.001)) * (b - root), 0.0, 1.0) * self.grow
         d = b - old
         take = cfg.nutr_body * np.clip(d, 0.0, None)
         give = cfg.nutr_body * cfg.nutr_back * np.clip(-d, 0.0, None)
@@ -437,12 +444,13 @@ class Planet:
         cand = np.clip(cand, (-15.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), (42.0, 22.0, 1.0, 1.0, 1.0, 1.0, 2.999, 1.0, 1.0, 1.0, 1.0))
         r_c = self.vigor(cand)
         arrive = self.grow & (src_b > 0) & ((dy != 0) | (dx != 0)) & (rng.random((H, W)) < cfg.seed_rate * dt * src_b) & (r_c > 0.02)
-        empty = b <= 0
+        empty = (b <= 0) & (self.root <= 0.02)  # 뿌리가 살아 있는 자리는 빈 땅이 아니다
         better = rng.random((H, W)) < cfg.invade * np.clip(r_c - r, 0.0, 1.0)
         win = arrive & (empty | better)
         self.gene = np.where(win[..., None], cand, g)
         self.plant = np.where(win, np.where(empty, 0.03, np.maximum(0.03, 0.5 * b)), b)
         self.seed = np.where(win, 0.0, seed)  # 주인이 바뀌면 옛 씨는 없어진다
+        self.root = np.where(win, 0.0, self.root)  # 옛 뿌리도
 
     def summary(self) -> dict:
         land = self.land
