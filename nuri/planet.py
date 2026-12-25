@@ -69,6 +69,9 @@ class PlanetConfig:
     sea_nutr: float = 0.5  # 얕은 바다의 양분의 처음 값. 2026-12-25부터 바다도 칸마다 양분을 갖는다 (전에는 늘 이 값으로 고정)
     leak_root: float = 0.05  # 뿌리가 꽉 찬 땅에서 풀이 죽을 때 씻겨 나가는 양분의 비율 (뿌리가 흙을 붙잡는다)
     leak_bare: float = 0.40  # 뿌리가 없는 땅에서 씻겨 나가는 비율. 그 사이는 뿌리에 따라 곧게 잇는다 (2026-12-26 전에는 어디서나 1 - nutr_back = 0.2)
+    up_rate: float = 0.0005  # 겨울 뒤집힘: 물이 가장 찬 얕은 바다 칸이 스텝마다 받는 양 = 깊은 바다의 통 × 이 값 ÷ 얕은 바다의 칸 수
+    up_warm: float = 12.0  # 물이 이보다 따뜻하면 위아래가 섞이지 않는다 (도)
+    up_cold: float = 2.0  # 이보다 차면 가장 세게 섞인다
     sea_mix: float = 0.05  # 바닷물이 섞이는 빠르기: 스텝마다 옆 얕은 바다 칸들과의 차이가 이만큼 줄어든다
     mut_aqua: float = 0.03  # 물살이 유전자의 변이
     mut_tox: float = 0.02  # 독의 양의 변이 (0~1)
@@ -442,6 +445,15 @@ class Planet:
         for s in N8:
             flow += (np.roll(nutr, s, (0, 1)) - nutr) * np.roll(sh, s, (0, 1))
         nutr = nutr + sh * (getattr(cfg, "sea_mix", 0.05) * dt / 8.0) * flow
+        # 깊은 바다의 통: 죽은 해초에서 가라앉은 몫, 깊은 바다 칸에 떨어진 것 (주민이 흘린 것, 죽은 몸, 썩은 주검), 얕은 바다에서 넘친 것이 모인다
+        deep = getattr(self, "deep", 0.0)
+        deep += float((cfg.nutr_body * leak * np.clip(-d, 0.0, None) * sh).sum()) + float((nutr * ~self.grow).sum())
+        # 겨울 뒤집힘: 위쪽 물이 식으면 가라앉으며 위아래가 섞이고, 통의 양분이 찬 얕은 바다로 올라온다
+        uw, uc = getattr(cfg, "up_warm", 12.0), getattr(cfg, "up_cold", 2.0)
+        rise = sh * np.clip((uw - self.temp) / (uw - uc), 0.0, 1.0) * (deep * getattr(cfg, "up_rate", 0.0005) * dt / max(float(sh.sum()), 1.0))
+        nutr = nutr + rise
+        deep += float((np.clip(nutr - 1.0, 0.0, None) * sh).sum()) - float(rise.sum())
+        self.deep = deep
         self.nutr = np.clip(nutr, 0.0, 1.0) * self.grow
 
         # 물 욕심 많은 식물은 제 발밑의 흙을 말린다

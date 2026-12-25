@@ -72,11 +72,13 @@ class PlanetGPU:
         """세계의 상태를 올린다 (주민이 풀을 뜯는 것 같은 바깥의 변화가 여기서 들어온다)."""
         for k in STATE:
             setattr(self, k, self._up(getattr(self.p, k)))
+        self.deep = torch.tensor(float(getattr(self.p, "deep", 0.0)), dtype=torch.float64, device=self.dev)
 
     def pull(self) -> None:
         """계산한 상태를 `Planet`에 내린다."""
         for k in STATE + DERIVED:
             setattr(self.p, k, getattr(self, k).cpu().numpy())
+        self.p.deep = float(self.deep)
 
     def run(self, n: int) -> None:
         self.push()
@@ -197,6 +199,11 @@ class PlanetGPU:
         for s in N8:
             flow = flow + (_roll(nutr, s) - nutr) * _roll(self.sh, s)
         nutr = nutr + self.sh * (getattr(cfg, "sea_mix", 0.05) * dt / 8.0) * flow
+        deep = self.deep + (cfg.nutr_body * leak * torch.clamp(-d, min=0.0) * self.sh).sum() + (nutr * (~self.grow)).sum()
+        uw, uc = getattr(cfg, "up_warm", 12.0), getattr(cfg, "up_cold", 2.0)
+        rise = self.sh * torch.clamp((uw - self.temp) / (uw - uc), 0.0, 1.0) * (deep * (getattr(cfg, "up_rate", 0.0005) * dt / self.n_sh))
+        nutr = nutr + rise
+        self.deep = deep + (torch.clamp(nutr - 1.0, min=0.0) * self.sh).sum() - rise.sum()
         self.nutr = torch.clamp(nutr, 0.0, 1.0) * self.grow
 
         self.soil = torch.clamp(self.soil - dt * cfg.plant_drink * b * th, 0.0, 1.0)
