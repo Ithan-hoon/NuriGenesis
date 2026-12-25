@@ -67,7 +67,8 @@ public class WorldViewer : MonoBehaviour
     Vector2 runsScroll, panelScroll;
     string error = "";
     FileStream fs;
-    int version, width, height, every, year, frameHead;
+    int version, width, height, every, year, frameHead, day;
+    float nightLight = 1f;
     int planeSize;
     long scanPos;
     readonly List<long> offsets = new List<long>();      // 프레임의 시작
@@ -184,7 +185,7 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 17) throw new Exception("모르는 형식 버전: " + version);
+            if (version < 2 || version > 18) throw new Exception("모르는 형식 버전: " + version);
             nIn = version >= 16 ? 229 : version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 17 ? 8 : version >= 8 ? 7 : version >= 7 ? 12 : 11;
             nHid = version >= 15 ? 32 : 16;
@@ -195,6 +196,8 @@ public class WorldViewer : MonoBehaviour
             height = BitConverter.ToInt32(head, 12);
             every = BitConverter.ToInt32(head, 16);
             year = BitConverter.ToInt32(head, 20);
+            day = 0; nightLight = 1f;
+            if (version >= 18) { var more = new byte[8]; ReadFully(more, 8); day = BitConverter.ToInt32(more, 0); nightLight = BitConverter.ToInt32(more, 4) / 1000f; }   // v18: 밤낮
             planeSize = width * height * 3;
             buf = new byte[planeSize];
             offsets.Clear(); crowdAt.Clear(); imageOf.Clear();
@@ -477,6 +480,18 @@ public class WorldViewer : MonoBehaviour
     }
 
     void Fill(Rect r, Color c) { GUI.color = c; GUI.DrawTexture(r, white); }
+
+    bool showNight = true;
+    float Sun() { return day > 0 ? Mathf.Sin(2f * Mathf.PI * step / day) : 1f; }
+    // 밝기: 한낮 1 ~ 한밤 nightLight (기록을 만든 쪽과 같은 식)
+    float DayLight() { return nightLight + (1f - nightLight) * Mathf.Clamp01(0.5f + 1.5f * Sun()); }
+    string DayName()
+    {
+        float s = Sun(); bool rising = Mathf.Cos(2f * Mathf.PI * step / Mathf.Max(1, day)) > 0f;
+        if (s > 0.33f) return "낮";
+        if (s < -0.33f) return "밤";
+        return rising ? "해 뜰 녘" : "해 질 녘";
+    }
 
     // 둘레의 칸 (ox, oy)이 눈의 어느 자리에 들어오는지 (0~24). 안 보이면 -1. 코어(nuri/life.py의 eye_bins)와 같은 셈.
     static int EyeBin(int face, int fovByte, int ox, int oy)
@@ -817,6 +832,7 @@ public class WorldViewer : MonoBehaviour
             float span = 1f / zoom;
             var uv = new Rect(center.x - span / 2f, center.y - span / 2f, span, span);
             GUI.DrawTextureWithTexCoords(mainRect, tex, uv);
+            if (day > 0 && showNight && mode == 0) { Fill(mainRect, new Color(0.02f, 0.03f, 0.10f, 0.72f * (1f - DayLight()))); GUI.color = Color.white; }   // 밤에는 어둡게
         }
         // 화면 밖으로 나가는 주민은 잘라 낸다. (묶음은 모든 이벤트에서 똑같이 열고 닫아야 다른 칸의 입력이 꼬이지 않는다)
         GUI.BeginGroup(mainRect);
@@ -858,6 +874,13 @@ public class WorldViewer : MonoBehaviour
             float yearNow = (float)step / Mathf.Max(1, year);
             float prev = Mathf.Sin(2f * Mathf.PI * (step - 10) / Mathf.Max(1, year));
             GUILayout.Label(string.Format("{0:0.00}년째  (스텝 {1})", yearNow, step));
+            if (day > 0)
+            {
+                float hour = 24f * ((step % day) / (float)day) + 6f;   // 하루는 해 뜰 녘(6시)에 시작한다
+                if (hour >= 24f) hour -= 24f;
+                GUILayout.Label(string.Format("{0}일째  {1:00}시쯤  ({2})   밝기 {3:0}%", step / day + 1, Mathf.Floor(hour), DayName(), DayLight() * 100f));
+                showNight = GUILayout.Toggle(showNight, "밤에 화면을 어둡게");
+            }
             GUILayout.Label("북쪽: " + SeasonName(season, prev) + "   /   남쪽: " + SeasonName(-season, -prev));
             if (version >= 3) GUILayout.Label("주민 " + now.n + "마리   (기록 형식 v" + version + ")");
             GUILayout.Space(6);

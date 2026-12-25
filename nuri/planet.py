@@ -28,7 +28,10 @@ class PlanetConfig:
     height: int = 256
     land_frac: float = 0.36  # 땅의 비율
     island: float = 0.0  # 본토 반대편 바다에 두는 섬의 반지름 (세계 너비에 대한 비율, 0이면 없음). 본토와 같은 위도.
-    year: int = 2000  # 한 해의 스텝 수
+    year: int = 4000  # 한 해의 스텝 수 (하루의 20배)
+    day: int = 200  # 하루의 스텝 수 (낮과 밤이 반반). 0이면 밤낮이 없다
+    night_light: float = 0.2  # 한밤의 밝기 (한낮이 1)
+    night_cool: float = 8.0  # 한낮과 한밤의 기온 차 (땅). 바다는 여기에 sea_damp를 곱한다
     # 기온 (도)
     t_equator: float = 29.0
     t_pole: float = -22.0
@@ -250,6 +253,16 @@ class Planet:
     def season(self) -> float:
         return float(np.sin(2 * np.pi * self.t / self.cfg.year))
 
+    # 해: +1(한낮) ~ -1(한밤). 하루는 해 뜰 녘에 시작한다.
+    def sun(self) -> float:
+        d = getattr(self.cfg, "day", 0)
+        return float(np.sin(2 * np.pi * self.t / d)) if d > 0 else 1.0
+
+    # 밝기: 한낮 1 ~ 한밤 night_light. 해 뜰 녘과 질 녘에 서서히 바뀐다.
+    def daylight(self) -> float:
+        dark = getattr(self.cfg, "night_light", 1.0)
+        return dark + (1.0 - dark) * float(np.clip(0.5 + 1.5 * self.sun(), 0.0, 1.0))
+
     def _climate(self) -> None:
         cfg = self.cfg
         s = self.season()
@@ -265,6 +278,7 @@ class Planet:
         amp = cfg.season_amp * lat * np.where(self.land, 1.0, cfg.sea_damp)  # 남반구는 부호가 반대
         tn = np.roll(self._temp_noise, int(self.t * k / 9), 1)
         self.temp = base + amp * s - cfg.lapse * np.maximum(self.elev, 0.0) + cfg.weather_temp * tn - 1.5 * np.clip(cloud, 0, 2)
+        self.temp = self.temp + 0.5 * getattr(cfg, "night_cool", 0.0) * self.sun() * np.where(self.land, 1.0, cfg.sea_damp)  # 낮에는 덥고 밤에는 춥다 (평균은 그대로)
 
         # 비: 적도와 중간 위도가 축축하고 그 사이와 극이 메마르다. 비 오는 띠는 여름인 쪽으로 옮겨 간다.
         ls = lat - 0.12 * s

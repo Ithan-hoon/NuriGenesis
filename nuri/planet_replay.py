@@ -1,7 +1,7 @@
 """세계의 기록 파일 (.nurw). Unity의 WorldViewer.cs가 읽는다.
 
-형식 v17 (모두 리틀 엔디언):
-  머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수   (4바이트 + int32 5개)
+형식 v18 (모두 리틀 엔디언):
+  머리: "NURW", 버전, 너비, 높이, 그림 간격(스텝), 한 해의 스텝 수, 하루의 스텝 수 (v18부터), 한밤의 밝기 (v18부터, 1000을 1로)   (4바이트 + int32 7개. v17까지는 5개)
   고정: 지형 그림 1장
   프레임 반복:
     스텝 (int32), 계절 (float32, 북반구 기준 -1~1), 이 프레임의 나머지 길이 (int32, 바이트), 깃발 (int32, 1 = 그림 있음)
@@ -28,7 +28,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 17
+VERSION = 18
 
 
 def _bytes(img) -> bytes:
@@ -38,6 +38,7 @@ def _bytes(img) -> bytes:
 
 
 CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("diet", "u1"), ("tox", "u1", (3,)), ("tol", "u1", (3,)), ("memo", "u1"), ("hid", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+# v18: 밤낮. 머리에 하루의 스텝 수와 한밤의 밝기가 더해짐. 주민과 프레임은 v17과 같다. 눈으로 본 것(식물·주민·높낮이·물·색·주검)은 밤에 흐려진 값이 적힌다.
 # v17: 행동 8개 (7 = 킁킁). mind의 확률이 8개: 본 것 229 + 가운데 층 32 + 확률 8 = 269바이트. 발밑 식물의 냄새(144~146)와 발밑 주검의 썩은 정도(140)는 지난 턴에 킁킁을 했을 때만 들어온다.
 # v16: 본 것 229개: v15의 180개 뒤에 눈에 보이는 주검 25개, 8방향 × 식물의 냄새 셋 24개 (종류 0의 8방향, 종류 1, 종류 2 순). 주민 머리는 v15와 같다.
 # v15: 주민마다 쓸 수 있는 가운데 층의 칸 수(uint8, 1~32)가 더해짐 (주민 머리 36바이트). mind의 가운데 층이 32개: 본 것 180 + 가운데 층 32 + 확률 7 = 219바이트.
@@ -63,7 +64,7 @@ class PlanetRecorder:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.f = open(path, "wb")
         cfg = planet.cfg
-        self.f.write(MAGIC + struct.pack("<iiiii", VERSION, cfg.width, cfg.height, every, cfg.year))
+        self.f.write(MAGIC + struct.pack("<iiiiiii", VERSION, cfg.width, cfg.height, every, cfg.year, getattr(cfg, "day", 0), int(round(1000 * getattr(cfg, "night_light", 1.0)))))
         self.f.write(_bytes(pic.terrain(planet)))
         self.first = True
 
