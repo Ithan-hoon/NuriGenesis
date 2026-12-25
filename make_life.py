@@ -36,6 +36,7 @@ p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 
 p.add_argument("--settlers", type=int, default=150)
 p.add_argument("--plant-energy", type=float, default=300.0, help="식물 1을 먹으면 얻는 에너지")
 p.add_argument("--no-seed", action="store_true", help="창세 보충을 끈다 (처음 놓은 주민만으로 간다)")
+p.add_argument("--gpu", action="store_true", help="세계와 주민의 눈·코를 그래픽카드로 계산한다 (규칙은 같다. nuri/planet_gpu.py, nuri/life_gpu.py)")
 p.add_argument("--world", default="", help="키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다")
 p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)")
 a = p.parse_args()
@@ -97,8 +98,20 @@ if not a.no_record:
 rows, acc = [], Counter()
 half = year // 2
 died_out = False
+gw = None
+life.gpu = None
+if a.gpu:
+    from nuri.life_gpu import SenseGPU
+    from nuri.planet_gpu import PlanetGPU
+
+    gw = PlanetGPU(w)
+    life.gpu = SenseGPU(life)
+    print(f"그래픽카드로 계산: {gw.dev}", flush=True)
 for step in range(1, a.years * year + 1):
-    w.step()
+    if gw is not None:
+        gw.run(1)  # 주민이 건드린 세계를 올리고, 한 스텝 돌리고, 내린다
+    else:
+        w.step()
     st = life.step()
     if life.n == 0 and not died_out:
         died_out = True
@@ -214,6 +227,7 @@ if rec:
 img = pic.view(w)
 img[life.y, life.x] = (255, 40, 200)
 pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
+life.gpu = None  # 그래픽카드의 것은 저장하지 않는다
 (out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
 if life.seed_off_step >= 0:
     print(f"창세 보충이 꺼진 때: 주민을 올린 뒤 {life.seed_off_step / year:.2f}년")

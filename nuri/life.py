@@ -374,37 +374,42 @@ class Life:
     def _sense(self, occ) -> np.ndarray:
         cfg, p = self.cfg, self.p
         n = self.n
-        bins = self.eye_bins()
-        seen = bins >= 0
-        row = np.broadcast_to(np.arange(n)[:, None], bins.shape)[seen]
-        idx = row * N_EYE + bins[seen]
-        xs = ((self.x[:, None] + EYE_OX[None, :]) % self.W)[seen]
-        ys = ((self.y[:, None] + EYE_OY[None, :]) % self.H)[seen]
-        count = np.maximum(np.bincount(idx, minlength=n * N_EYE), 1)
-
-        def mean(v):  # 자리에 들어온 칸들의 평균
-            return (np.bincount(idx, weights=v, minlength=n * N_EYE) / count).reshape(n, N_EYE)
-
         body = self.body()
         sniffed = (self.last_action == A_SNIFF).astype(np.float64)[:, None]  # 지난 턴에 킁킁을 했나
-        pl = p.plant[ys, xs]
-        plant = mean(pl)
-        hue = (np.bincount(idx, weights=pl * (2.0 * p.gene[ys, xs, 10] - 1.0), minlength=n * N_EYE) / np.maximum(np.bincount(idx, weights=pl, minlength=n * N_EYE), 1e-9)).reshape(n, N_EYE)  # 식물의 색 (많은 쪽의 색이 더 보인다)
-        seen_dead = np.bincount(idx, weights=p.carcass[ys, xs] / FLESH, minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 주검 (몸 크기로 친 양의 합)
-        o = occ[ys, xs]
-        others = np.bincount(idx, weights=np.where(o >= 0, body[np.maximum(o, 0)], 0.0), minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 몸의 합
-        # 높낮이: 내 자리보다 얼마나 높은가 (절벽 높이를 1로).
-        ground = np.maximum(p.elev, 0.0)
-        cliff = cfg.cliff * body ** (-1.0 / 3.0)  # 작은 몸은 더 높은 턱도 오른다
-        rise = np.clip(mean((ground[ys, xs] - ground[self.y, self.x][row]) * p.scale / cliff[row]), -1.0, 1.0)
         depth = self.depth()
-        water = mean(np.clip(depth[ys, xs] / 2.0, 0.0, 1.0))
+        if getattr(self, "gpu", None) is not None:  # 눈과 코를 그래픽카드에서 (nuri/life_gpu.py, 규칙은 같다)
+            plant, others, rise, water, hue, seen_dead, smell, self._rot_smell, self._plant_far = self.gpu.sense(self, body)
+        else:
+            bins = self.eye_bins()
+            seen = bins >= 0
+            row = np.broadcast_to(np.arange(n)[:, None], bins.shape)[seen]
+            idx = row * N_EYE + bins[seen]
+            xs = ((self.x[:, None] + EYE_OX[None, :]) % self.W)[seen]
+            ys = ((self.y[:, None] + EYE_OY[None, :]) % self.H)[seen]
+            count = np.maximum(np.bincount(idx, minlength=n * N_EYE), 1)
+
+            def mean(v):  # 자리에 들어온 칸들의 평균
+                return (np.bincount(idx, weights=v, minlength=n * N_EYE) / count).reshape(n, N_EYE)
+
+            pl = p.plant[ys, xs]
+            plant = mean(pl)
+            hue = (np.bincount(idx, weights=pl * (2.0 * p.gene[ys, xs, 10] - 1.0), minlength=n * N_EYE) / np.maximum(np.bincount(idx, weights=pl, minlength=n * N_EYE), 1e-9)).reshape(n, N_EYE)  # 식물의 색 (많은 쪽의 색이 더 보인다)
+            seen_dead = np.bincount(idx, weights=p.carcass[ys, xs] / FLESH, minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 주검 (몸 크기로 친 양의 합)
+            o = occ[ys, xs]
+            others = np.bincount(idx, weights=np.where(o >= 0, body[np.maximum(o, 0)], 0.0), minlength=n * N_EYE).reshape(n, N_EYE)  # 그 자리에 보이는 몸의 합
+            # 높낮이: 내 자리보다 얼마나 높은가 (절벽 높이를 1로).
+            ground = np.maximum(p.elev, 0.0)
+            cliff = cfg.cliff * body ** (-1.0 / 3.0)  # 작은 몸은 더 높은 턱도 오른다
+            rise = np.clip(mean((ground[ys, xs] - ground[self.y, self.x][row]) * p.scale / cliff[row]), -1.0, 1.0)
+            water = mean(np.clip(depth[ys, xs] / 2.0, 0.0, 1.0))
+            smell = self._smell(occ, body)
+
         foot = np.stack([p.plant[self.y, self.x], np.clip(depth[self.y, self.x] / 2.0, 0.0, 1.0)], axis=1)  # 발밑은 보지 않아도 안다
         me = (self.energy / (cfg.max_energy * body))[:, None]
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
         light = self.sight()[:, None]  # 어두우면 (밤눈은 밝으면) 눈에 들어오는 것이 흐려진다. 발밑과 냄새는 그대로
         plant, others, rise, water, hue, seen_dead = plant * light, others * light, rise * light, water * light, hue * light, seen_dead * light
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], self._smell(occ, body), np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None] * sniffed, np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)) * sniffed, hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], smell, np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None] * sniffed, np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)) * sniffed, hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
 
     def feel(self, body=None):
         """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
