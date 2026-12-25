@@ -10,6 +10,7 @@ p.add_argument("--years", type=int, default=10)
 p.add_argument("--out", default="runs/worlds")
 p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="세계 쪽 수치를 바꾼다 (예: --set plant_grow=0.04)")
 p.add_argument("--tag", default="", help="파일 이름 끝에 붙일 말")
+p.add_argument("--gpu", action="store_true", help="그래픽카드로 계산한다 (nuri/planet_gpu.py). 규칙과 난수는 같고, 칸마다의 값은 끝자리 반올림 차이가 쌓여 CPU 판과 달라진다")
 a = p.parse_args()
 t0 = time.time()
 cfg = PlanetConfig(seed=a.seed, width=a.size, height=a.size)
@@ -17,11 +18,23 @@ for kv in a.set:
     k, v = kv.split("=")
     setattr(cfg, k, type(getattr(cfg, k))(v))
 w = Planet(cfg)
-for _ in range(w.cfg.year):
-    w.step()
-w.sow()
-for _ in range(a.years * w.cfg.year):
-    w.step()
+if a.gpu:
+    from nuri.planet_gpu import PlanetGPU
+
+    g = PlanetGPU(w)
+    g.run(w.cfg.year)
+    w.sow()
+    for y in range(a.years):
+        g.run(w.cfg.year)
+        print(f"  {y + 1}년 ({time.time() - t0:.0f}초)", flush=True)
+else:
+    for _ in range(w.cfg.year):
+        w.step()
+    w.sow()
+    for y in range(a.years):
+        for _ in range(w.cfg.year):
+            w.step()
+        print(f"  {y + 1}년 ({time.time() - t0:.0f}초)", flush=True)
 out = Path(a.out)
 out.mkdir(parents=True, exist_ok=True)
 f = out / f"planet_{a.size}_seed{a.seed}_y{a.years}{a.tag}.pkl"
