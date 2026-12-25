@@ -347,7 +347,7 @@ class Life:
     def __getstate__(self):
         d = dict(self.__dict__)
         full = np.concatenate([self._brain_rows(slice(None)), self.traits], axis=1)
-        for k in ("brain", "traits", "gpu"):
+        for k in ("brain", "traits", "gpu", "_depth_made"):
             d.pop(k, None)
         d["genome"] = full  # 저장하는 모양은 전과 같다 (주민 × N_PARAMS, NumPy)
         return d
@@ -443,7 +443,12 @@ class Life:
 
     def depth(self) -> np.ndarray:
         """칸마다의 물 깊이. 바다는 바닷가에서 멀어질수록 깊다."""
-        return np.where(self.p.land, self.p.water, np.clip(-self.p.elev * self.cfg.sea_slope, 0.0, self.cfg.sea_depth))
+        # 한 턴에 여러 번 불리는데 물은 세계의 스텝에서만 바뀐다. 세계의 시각이 같으면 만들어 둔 것을 돌려준다.
+        made = getattr(self, "_depth_made", None)
+        if made is None or made[0] != self.p.t or made[1] is not self.p.water:
+            made = (self.p.t, self.p.water, np.where(self.p.land, self.p.water, np.clip(-self.p.elev * self.cfg.sea_slope, 0.0, self.cfg.sea_depth)))
+            self._depth_made = made
+        return made[2]
 
     def eye_bins(self):
         """주민마다, 둘레의 칸(EYE_OX, EYE_OY)이 눈의 어느 자리에 들어오는지. 안 보이는 칸은 -1. (n, 칸 수)"""
@@ -816,13 +821,21 @@ class Life:
             np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
 
         # 주검은 썩으면서 조금씩 흙으로 돌아간다
-        gone = p.carcass * cfg.rot_away
-        p.carcass -= gone
-        p.nutr = np.clip(p.nutr + gone / FLESH * 0.05 * p.land, 0.0, 1.0)
-        p.rot += (1.0 - p.rot) / cfg.rot_time
-        tiny = p.carcass < 0.05
-        p.carcass[tiny] = 0.0
-        p.rot[tiny] = 0.0
+        # 주검이 있는 칸만 계산한다 (없는 칸은 계산해도 값이 그대로다: 주검 0, 썩은 정도 0, 양분 그대로).
+        # 주검을 다 먹어 치운 칸에는 썩은 정도가 남아 있으니 그 칸도 넣는다 (여기서 0이 된다).
+        ys, xs = np.nonzero((p.carcass != 0) | (p.rot != 0))
+        if len(ys):
+            left = p.carcass[ys, xs]
+            gone = left * cfg.rot_away
+            left = left - gone
+            p.nutr[ys, xs] = np.clip(p.nutr[ys, xs] + gone / FLESH * 0.05 * p.land[ys, xs], 0.0, 1.0)
+            r = p.rot[ys, xs]
+            r = r + (1.0 - r) / cfg.rot_time
+            tiny = left < 0.05
+            left[tiny] = 0.0
+            r[tiny] = 0.0
+            p.carcass[ys, xs] = left
+            p.rot[ys, xs] = r
 
         if self.seeding and self.n >= cfg.seed_off * cfg.min_pop:
             self.seeding = False  # 자립했다. 이제부터는 멸종하면 멸종이다.
