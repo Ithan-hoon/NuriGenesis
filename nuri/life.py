@@ -120,6 +120,7 @@ class LifeConfig:
 
     bite: float = 0.25  # 한 입에 뜯는 식물의 양 (칸의 식물은 0~1)
     plant_energy: float = 60.0  # 식물 1이 주는 에너지
+    ripe_curve: float = 1.0  # 덜 자란 풀이 싱거운 정도: 한 입의 값 ∝ (칸의 풀이 찬 정도)^이 값. 0이면 자란 정도와 상관없다
     init_energy: float = 30.0
     max_energy: float = 100.0
     cost_base: float = 0.2
@@ -538,7 +539,7 @@ class Life:
                 pg = p.gene[ey, ex]
                 kind = np.clip(pg[:, 6].astype(np.int64), 0, N_TOX - 1)
                 np.add.at(self.tox, (eaters, kind), amt * np.clip(pg[:, 5], 0.0, 1.0) * cfg.plant_tox)
-                ripe = np.clip(p.plant[ey, ex], 0.0, 1.0)  # 덜 자란 풀은 싱겁다: 한 입의 값이 그 칸의 풀이 찬 정도에 비례한다 (뜯기 전의 양)
+                ripe = np.clip(p.plant[ey, ex], 0.0, 1.0) ** cfg.ripe_curve  # 덜 자란 풀은 싱겁다: 한 입의 값이 그 칸의 풀이 찬 정도에 비례한다 (뜯기 전의 양)
                 p.plant[ey, ex] -= amt
                 self.energy[eaters] += amt * ripe * cfg.plant_energy * eff_plant[eaters] - cfg.cost_mouth
                 self.gut[eaters] += amt * p.cfg.nutr_body
