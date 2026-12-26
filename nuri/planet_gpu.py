@@ -47,6 +47,7 @@ class PlanetGPU:
         self.land = self.land_b.to(torch.float64)
         self.sh = self.shallow.to(torch.float64)
         self.n_sh = max(float(p.shallow.sum()), 1.0)
+        self.n_land = max(float(p.land.sum()), 1.0)
         self.lat, self.elev, self.coast, self.ground, self.light = f(p.lat), f(p.elev), f(p.coast), f(p.ground), f(p.light)
         self.cloud_a, self.cloud_b, self.temp_noise = f(p._cloud_a), f(p._cloud_b), f(p._temp_noise)
         # 스텝마다 바뀌지 않는 것은 미리 계산해 둔다
@@ -192,19 +193,22 @@ class PlanetGPU:
         d = b - old
         take = cfg.nutr_body * torch.clamp(d, min=0.0)
         give = cfg.nutr_body * (1.0 - leak) * torch.clamp(-d, min=0.0)
-        nutr = self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr) * self.land
+        deep = self.deep
+        rock = self.land * torch.clamp(1.0 - self.nutr, min=0.0) * (torch.clamp(deep, min=0.0) * (getattr(cfg, "uplift", 0.0005) * dt / self.n_land))
+        deep = deep - rock.sum()
+        nutr = self.nutr - take + give + rock
         washed = (cfg.nutr_body * leak * torch.clamp(-d, min=0.0) * self.land).sum()
         nutr = nutr + self.sh * (washed / self.n_sh)
         flow = torch.zeros_like(nutr)
         for s in N8:
             flow = flow + (_roll(nutr, s) - nutr) * _roll(self.sh, s)
         nutr = nutr + self.sh * (getattr(cfg, "sea_mix", 0.05) * dt / 8.0) * flow
-        deep = self.deep + (cfg.nutr_body * leak * torch.clamp(-d, min=0.0) * self.sh).sum() + (nutr * (~self.grow)).sum()
+        deep = deep + (cfg.nutr_body * leak * torch.clamp(-d, min=0.0) * self.sh).sum()
         uw, uc = getattr(cfg, "up_warm", 12.0), getattr(cfg, "up_cold", 2.0)
-        rise = self.sh * torch.clamp((uw - self.temp) / (uw - uc), 0.0, 1.0) * (deep * (getattr(cfg, "up_rate", 0.0005) * dt / self.n_sh))
+        rise = self.sh * torch.clamp((uw - self.temp) / (uw - uc), 0.0, 1.0) * (torch.clamp(deep, min=0.0) * (getattr(cfg, "up_rate", 0.0005) * dt / self.n_sh))
         nutr = nutr + rise
-        self.deep = deep + (torch.clamp(nutr - 1.0, min=0.0) * self.sh).sum() - rise.sum()
-        self.nutr = torch.clamp(nutr, 0.0, 1.0) * self.grow
+        deep = deep - rise.sum()
+        b0 = b
 
         self.soil = torch.clamp(self.soil - dt * cfg.plant_drink * b * th, 0.0, 1.0)
 
@@ -237,3 +241,10 @@ class PlanetGPU:
         self.plant = torch.where(win, torch.where(empty, 0.03, torch.clamp(0.5 * b, min=0.03)), b)
         self.seed = torch.where(win, zero, seed)
         self.root = torch.where(win, zero, root)
+        d2 = self.plant - b0
+        lost = cfg.nutr_body * leak * torch.clamp(-d2, min=0.0)
+        nutr = nutr - cfg.nutr_body * torch.clamp(d2, min=0.0) + cfg.nutr_body * (1.0 - leak) * torch.clamp(-d2, min=0.0) + self.sh * ((lost * self.land).sum() / self.n_sh)
+        deep = deep + (lost * self.sh).sum() + (nutr * (~self.grow)).sum()
+        nutr = nutr * self.grow
+        self.deep = deep + torch.clamp(nutr - 1.0, min=0.0).sum() - torch.clamp(-nutr, min=0.0).sum()
+        self.nutr = torch.clamp(nutr, 0.0, 1.0)

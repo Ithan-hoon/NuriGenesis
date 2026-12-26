@@ -69,6 +69,7 @@ class PlanetConfig:
     sea_nutr: float = 0.5  # 얕은 바다의 양분의 처음 값. 2026-12-25부터 바다도 칸마다 양분을 갖는다 (전에는 늘 이 값으로 고정)
     leak_root: float = 0.05  # 뿌리가 꽉 찬 땅에서 풀이 죽을 때 씻겨 나가는 양분의 비율 (뿌리가 흙을 붙잡는다)
     leak_bare: float = 0.40  # 뿌리가 없는 땅에서 씻겨 나가는 비율. 그 사이는 뿌리에 따라 곧게 잇는다 (2026-12-26 전에는 어디서나 1 - nutr_back = 0.2)
+    uplift: float = 0.0005  # 바다 밑이 다시 땅이 된다: 스텝마다 깊은 바다의 통 × 이 값이 땅의 흙으로 간다 (메마른 칸일수록 많이). 2026-12-26 전에는 nutr_new만큼 그냥 생겼다
     up_rate: float = 0.0005  # 겨울 뒤집힘: 물이 가장 찬 얕은 바다 칸이 스텝마다 받는 양 = 깊은 바다의 통 × 이 값 ÷ 얕은 바다의 칸 수
     up_warm: float = 12.0  # 물이 이보다 따뜻하면 위아래가 섞이지 않는다 (도)
     up_cold: float = 2.0  # 이보다 차면 가장 세게 섞인다
@@ -435,7 +436,11 @@ class Planet:
         d = b - old
         take = cfg.nutr_body * np.clip(d, 0.0, None)
         give = cfg.nutr_body * (1.0 - leak) * np.clip(-d, 0.0, None)
-        nutr = self.nutr - take + give + dt * cfg.nutr_new * (1.0 - self.nutr) * self.land  # 바위가 삭는 것은 땅에서만
+        # 바위가 삭아 생기는 양분은 깊은 바다의 통에서 온다 (가라앉아 쌓인 것이 바위가 되고, 솟아 산이 되고, 삭아 흙이 된다)
+        deep = getattr(self, "deep", 0.0)
+        rock = self.land * np.clip(1.0 - self.nutr, 0.0, None) * (max(deep, 0.0) * getattr(cfg, "uplift", 0.0005) * dt / max(float(self.land.sum()), 1.0))
+        deep -= float(rock.sum())
+        nutr = self.nutr - take + give + rock
         # 땅에서 씻겨 나간 양분 (죽은 풀의 몸에서 흙으로 돌아가지 못한 몫)은 얕은 바다로 고르게 들어간다
         washed = (cfg.nutr_body * leak * np.clip(-d, 0.0, None) * self.land).sum()
         sh = self.shallow.astype(float)
@@ -446,15 +451,13 @@ class Planet:
             flow += (np.roll(nutr, s, (0, 1)) - nutr) * np.roll(sh, s, (0, 1))
         nutr = nutr + sh * (getattr(cfg, "sea_mix", 0.05) * dt / 8.0) * flow
         # 깊은 바다의 통: 죽은 해초에서 가라앉은 몫, 깊은 바다 칸에 떨어진 것 (주민이 흘린 것, 죽은 몸, 썩은 주검), 얕은 바다에서 넘친 것이 모인다
-        deep = getattr(self, "deep", 0.0)
         deep += float((cfg.nutr_body * leak * np.clip(-d, 0.0, None) * sh).sum()) + float((nutr * ~self.grow).sum())
         # 겨울 뒤집힘: 위쪽 물이 식으면 가라앉으며 위아래가 섞이고, 통의 양분이 찬 얕은 바다로 올라온다
         uw, uc = getattr(cfg, "up_warm", 12.0), getattr(cfg, "up_cold", 2.0)
-        rise = sh * np.clip((uw - self.temp) / (uw - uc), 0.0, 1.0) * (deep * getattr(cfg, "up_rate", 0.0005) * dt / max(float(sh.sum()), 1.0))
+        rise = sh * np.clip((uw - self.temp) / (uw - uc), 0.0, 1.0) * (max(deep, 0.0) * getattr(cfg, "up_rate", 0.0005) * dt / max(float(sh.sum()), 1.0))
         nutr = nutr + rise
-        deep += float((np.clip(nutr - 1.0, 0.0, None) * sh).sum()) - float(rise.sum())
-        self.deep = deep
-        self.nutr = np.clip(nutr, 0.0, 1.0) * self.grow
+        deep -= float(rise.sum())
+        b0 = b  # 여기까지의 식물. 아래에서 싹이 트거나 자리를 뺏겨 달라지는 몫도 양분으로 셈한다
 
         # 물 욕심 많은 식물은 제 발밑의 흙을 말린다
         self.soil = np.clip(self.soil - dt * cfg.plant_drink * b * th, 0.0, 1.0)
@@ -486,6 +489,16 @@ class Planet:
         self.plant = np.where(win, np.where(empty, 0.03, np.maximum(0.03, 0.5 * b)), b)
         self.seed = np.where(win, 0.0, seed)  # 주인이 바뀌면 옛 씨는 없어진다
         self.root = np.where(win, 0.0, self.root)  # 옛 뿌리도
+        # 싹이 튼 몸은 흙에서 가져오고, 자리를 뺏겨 줄어든 몸은 죽은 풀과 같이 흙으로 돌아가거나 씻겨 나간다 (전에는 그냥 생기고 사라졌다)
+        d2 = self.plant - b0
+        lost = cfg.nutr_body * leak * np.clip(-d2, 0.0, None)
+        nutr = nutr - cfg.nutr_body * np.clip(d2, 0.0, None) + cfg.nutr_body * (1.0 - leak) * np.clip(-d2, 0.0, None) + sh * (float((lost * self.land).sum()) / max(float(sh.sum()), 1.0))
+        # 셈을 맞춘다: 넘친 것 (1 초과)과 깊은 바다 칸에 떨어진 것은 통으로, 모자라서 0 아래로 내려간 것은 통에서 메운다. 양분의 합은 그대로다
+        deep += float((lost * sh).sum()) + float((nutr * ~self.grow).sum())
+        nutr = nutr * self.grow
+        deep += float(np.clip(nutr - 1.0, 0.0, None).sum()) - float(np.clip(-nutr, 0.0, None).sum())
+        self.deep = deep
+        self.nutr = np.clip(nutr, 0.0, 1.0)
 
     def summary(self) -> dict:
         land = self.land

@@ -818,7 +818,7 @@ class Life:
                 for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "memo", "walk", "face", "age", "gen", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
                 self._keep_genomes(keep)
-            np.clip(p.nutr, 0.0, 1.0, out=p.nutr)
+            # (1을 넘는 양분은 세계 쪽이 깊은 바다의 통으로 걷어 간다. 여기서 자르면 사라진다)
 
         # 주검은 썩으면서 조금씩 흙으로 돌아간다
         # 주검이 있는 칸만 계산한다 (없는 칸은 계산해도 값이 그대로다: 주검 0, 썩은 정도 0, 양분 그대로).
@@ -828,7 +828,7 @@ class Life:
             left = p.carcass[ys, xs]
             gone = left * cfg.rot_away
             left = left - gone
-            p.nutr[ys, xs] = np.clip(p.nutr[ys, xs] + gone / FLESH * 0.05, 0.0, 1.0)  # 그 칸의 양분으로 돌아간다 (깊은 바다 칸에 떨어진 것은 세계 쪽에서 깊은 바다의 통으로 모은다)
+            p.nutr[ys, xs] = p.nutr[ys, xs] + gone / FLESH * 0.05  # 그 칸의 양분으로 돌아간다 (깊은 바다 칸에 떨어진 것은 세계 쪽에서 깊은 바다의 통으로 모은다)
             r = p.rot[ys, xs]
             r = r + (1.0 - r) / cfg.rot_time
             tiny = left < 0.05
