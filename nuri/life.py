@@ -105,7 +105,8 @@ G_TOL = N_BRAIN + 9 + N_MARK  # 독 내성 (독마다 하나, 0~1)
 G_MEMO = N_BRAIN + 9 + N_MARK + N_TOX  # 쓸 수 있는 메모 칸의 수 (0~8, 소수점 아래는 버린다)
 G_HID = N_BRAIN + 10 + N_MARK + N_TOX  # 쓸 수 있는 가운데 층의 칸 수 (1~32, 소수점 아래는 버린다)
 G_NIGHT = N_BRAIN + 11 + N_MARK + N_TOX  # 눈: 0 = 낮눈 (낮에 잘 보고 밤에 못 본다), 1 = 밤눈 (그 반대). 둘 다 잘 볼 수는 없다
-N_PARAMS = N_BRAIN + 12 + N_MARK + N_TOX
+G_ABSORB = N_BRAIN + 12 + N_MARK + N_TOX  # 흡수: 0 = 먹어서만 사는 몸 (동물), 1 = 햇빛과 흙에서 빨아들여 사는 몸 (식물, 걷지 못한다)
+N_PARAMS = N_BRAIN + 13 + N_MARK + N_TOX
 N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
@@ -204,6 +205,9 @@ class LifeConfig:
     mut_tol: float = 0.03
     # 기억 (수치는 잠정)
     first_night: float = 0.0  # 창세 주민의 눈 (낮눈)
+    first_absorb: float = 0.1  # 창세 주민의 흡수 (한낮의 기름진 빈 땅에 가만히 있으면 딱 본전인 정도)
+    mut_absorb: float = 0.03
+    absorb_k: float = 10.0  # 흡수 1인 몸이 가장 좋은 자리에서 턴마다 얻는 에너지 = 가만히 있을 때의 유지비 × 이 값
     mut_night: float = 0.05
     first_hid: float = 16.0  # 창세 주민의 가운데 층 칸 수
     hid_keep: float = 0.01  # 가운데 층 한 칸을 갖고 있는 데 드는 유지비 (배)
@@ -424,6 +428,7 @@ class Life:
         genome[:, G_MEMO] = cfg.first_memo
         genome[:, G_HID] = cfg.first_hid
         genome[:, G_NIGHT] = cfg.first_night
+        genome[:, G_ABSORB] = cfg.first_absorb
         genome[:, G_TOL : G_TOL + N_TOX] = 0.0
         genome[:, G_SCENT] = 1.0
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
@@ -613,6 +618,22 @@ class Life:
             numb = 1.0 - np.clip(conc[:, 1], 0.0, 0.9)  # 굼뜨게 하는 독: 걸음과 무는 힘이 준다
             self.meat *= cfg.meat_fade
             self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.tol_keep * tol.sum(axis=1)) * (1.0 + cfg.memo_keep * np.floor(self.genome[:, G_MEMO]) + cfg.hid_keep * np.floor(self.genome[:, G_HID])) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
+            # 흡수: 입을 쓰지 않아도 햇빛과 발밑의 흙 (얕은 바다에서는 물)에서 조금 빨아들인다. 식물이 사는 방식이다.
+            # 해가 있어야 하고, 흙에 양분과 물기가 있어야 하고, 얼지 않아야 하고, 그 칸의 풀에 가려진 만큼 덜 받는다. 얻은 만큼 흙의 양분이 몸으로 들어온다.
+            absorb = np.clip(self.genome[:, G_ABSORB].astype(np.float64), 0.0, 1.0)
+            if self.n and absorb.any():
+                dark = getattr(p.cfg, "night_light", 1.0)
+                sun = (p.daylight() - dark) / max(1.0 - dark, 1e-9)  # 0 = 한밤, 1 = 한낮
+                nut = p.nutr[self.y, self.x]
+                moist = np.where(p.land[self.y, self.x], np.clip(p.soil[self.y, self.x] / 0.2, 0.0, 1.0), 1.0)
+                spot = sun * np.clip(nut / 0.2, 0.0, 1.0) * moist * (p.temp[self.y, self.x] > 0.0) * (1.0 - np.clip(p.plant[self.y, self.x], 0.0, 1.0))
+                got = absorb * cfg.absorb_k * cfg.cost_base * body**cfg.upkeep_exp * spot
+                took = np.minimum(got / cfg.plant_energy * p.cfg.nutr_body, nut)  # 식물과 같은 값으로 친다: 에너지 plant_energy에 양분 nutr_body
+                p.nutr[self.y, self.x] = nut - took  # 한 칸에 주민은 하나다
+                self.gut += took
+                self.energy += got
+                self.wet = np.minimum(1.0, self.wet + got / cfg.plant_energy * cfg.plant_water)
+                st["absorbed"] = float(got.sum())
             depth = self.depth()
             legs = cfg.wade_depth * body ** (1.0 / 3.0)  # 걸어서 건널 수 있는 깊이
             ground = np.maximum(p.elev, 0.0)
@@ -637,7 +658,7 @@ class Life:
                 speed = self.genome[movers, G_SPEED].astype(np.float64)
                 self.energy[movers] -= cfg.cost_move * np.where(DIAGONAL[d], cfg.diag_factor, 1.0) * effort * body[movers] * speed**2
                 # 보폭만큼 걸어 나간다. 한 칸을 다 걸어야 옮겨 간다.
-                self.walk[movers] = np.minimum(self.walk[movers] + speed * body[movers] ** (1.0 / 3.0) * (1.0 - cfg.weak_slow * self.weak[movers]) * numb[movers], 1.0)
+                self.walk[movers] = np.minimum(self.walk[movers] + speed * body[movers] ** (1.0 / 3.0) * (1.0 - cfg.weak_slow * self.weak[movers]) * numb[movers] * (1.0 - absorb[movers]), 1.0)  # 흡수하는 몸은 그만큼 걸음이 느리다 (1이면 못 걷는다)
                 ready = self.walk[movers] >= 1.0
                 st["blocked_moves"] = int((wall & ready).sum())
                 st["steps_ready"] = int(ready.sum())
@@ -749,6 +770,7 @@ class Life:
                         child[:, G_BABY] = np.clip(self.genome[winners, G_BABY] + self.rng.standard_normal(k) * cfg.mut_baby, 0.05, 0.9)
                         child[:, G_SPEED] = np.clip(self.genome[winners, G_SPEED] * np.exp(self.rng.standard_normal(k) * cfg.mut_speed), 0.2, 3.0)
                         child[:, G_NIGHT] = np.clip(self.genome[winners, G_NIGHT] + self.rng.standard_normal(k) * cfg.mut_night, 0.0, 1.0)
+                        child[:, G_ABSORB] = np.clip(self.genome[winners, G_ABSORB] + self.rng.standard_normal(k) * cfg.mut_absorb, 0.0, 1.0)
                         child[:, G_HID] = np.clip(self.genome[winners, G_HID] + self.rng.standard_normal(k) * cfg.mut_hid, 1.0, float(N_HID))
                         child[:, G_MEMO] = np.clip(self.genome[winners, G_MEMO] + self.rng.standard_normal(k) * cfg.mut_memo, 0.0, float(N_MEMO))
                         child[:, G_DIET] = np.clip(self.genome[winners, G_DIET] + self.rng.standard_normal(k) * cfg.mut_diet, 0.0, 1.0)

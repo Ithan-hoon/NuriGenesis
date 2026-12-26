@@ -177,6 +177,9 @@ for step in range(1, a.years * year + 1):
             "plant_scent": [float(v) for v in w.gene[..., 7:10][w.plant > 0.05].mean(axis=0)] if (w.plant > 0.05).any() else [0.0, 0.0, 0.0],
             "hid_gene": float(np.floor(life.genome[:, life_mod.G_HID]).mean()) if life.n else 0.0,
             "night_gene": float(life.genome[:, life_mod.G_NIGHT].mean()) if life.n else 0.0,
+            "absorb_gene": float(life.genome[:, life_mod.G_ABSORB].mean()) if life.n else 0.0,
+            "absorb_top": float(np.quantile(life.genome[:, life_mod.G_ABSORB], 0.95)) if life.n else 0.0,
+            "absorbed": acc.get("absorbed", 0.0) / n,
             "night_eyes": float((life.genome[:, life_mod.G_NIGHT] > 0.5).mean()) if life.n else 0.0,
             "root_land": float(w.root[land].mean()),
             "plant_mean": float(w.plant[land].mean()),
@@ -212,7 +215,7 @@ for step in range(1, a.years * year + 1):
         print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도, 후각 {row['nose_gene']:.2f}, 냄새 세기 {row['scent_gene']:.2f}, 살 냄새 나는 주민 {row['meaty']:.0%}", flush=True)
         print(f"        털 {row['fur_gene']:.2f}, 추운 주민 {row['cold']:.0%}, 더운 주민 {row['hot']:.0%}, 추위·더위로 죽음 {row['temp_dead']}", flush=True)
         print(f"        식성 {row['diet']:.2f} (풀 쪽 {row['diet_lo']:.0%}, 고기 쪽 {row['diet_hi']:.0%}), 주검이 있는 칸 {row['carcass_cells']}, 먹은 주검 {row['carrion']:.0f}, 독으로 죽음 {row['tox_dead']}, 내성 {row['tol'][0]:.2f}/{row['tol'][1]:.2f}/{row['tol'][2]:.2f}, 독 있는 식물 {row['toxic_plants']:.0%}", flush=True)
-        print(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸, 눈 {row['night_gene']:.2f} (밤눈 쪽 {row['night_eyes']:.0%}) | 땅의 풀 평균 {row['plant_mean']:.2f}, 뿌리 평균 {row['root_land']:.2f}", flush=True)
+        print(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸, 눈 {row['night_gene']:.2f} (밤눈 쪽 {row['night_eyes']:.0%}) | 흡수 {row['absorb_gene']:.2f} (위쪽 {row['absorb_top']:.2f}, 주민 하나가 턴마다 얻은 에너지 {row['absorbed']:.3f}) | 땅의 풀 평균 {row['plant_mean']:.2f}, 뿌리 평균 {row['root_land']:.2f}", flush=True)
         print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
         print(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", flush=True)
         if island.any():
