@@ -155,6 +155,7 @@ class LifeConfig:
     burn_back: float = 0.7  # 살을 태울 때 돌아오는 에너지의 비율 (사용자 결정)
     # 출산 후 약해짐 (모양은 사용자 결정, 수치는 잠정)
     recov: int = 100  # 다 돌아오는 데 걸리는 턴
+    repro_grown: float = 0.7  # 몸이 다 자란 크기의 이만큼은 되어야 낳는다 (약해진 상태가 다 풀려야 다시 낳는다)
     weak_slow: float = 0.5  # 낳은 직후 걸음과 힘이 줄어드는 비율
     weak_cost: float = 0.5  # 낳은 직후 유지비가 느는 비율
     # 물기 (수치는 잠정)
@@ -598,7 +599,7 @@ class Life:
     def step(self) -> dict:
         cfg, p = self.cfg, self.p
         W, H = self.W, self.H
-        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0, "deaths_tox": 0, "carrion": 0.0}
+        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "repro_small": 0, "repro_tired": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0, "deaths_tox": 0, "carrion": 0.0}
         counts = np.zeros(N_ACTIONS, dtype=np.int64)
 
         if self.n > 0:
@@ -783,6 +784,11 @@ class Life:
                         flesh = FLESH * child[:, G_SIZE] * child[:, G_BABY]  # 새끼의 몸은 어미의 살에서 나온다
                         can = self.hp[winners] - flesh >= cfg.lean_die * self.frame[winners]  # 낳고 남는 몸이 죽는 선 위여야 한다
                         st["repro_weak"] = int((~can).sum())
+                        # 덜 자란 몸과 낳고 아직 약한 몸은 낳지 못한다 (골랐으면 에너지는 든다)
+                        small = self.hp[winners] < getattr(cfg, "repro_grown", 0.0) * FLESH * self.genome[winners, G_SIZE]
+                        tired = self.weak[winners] > 1e-9
+                        st["repro_small"], st["repro_tired"] = int((can & small).sum()), int((can & ~small & tired).sum())
+                        can &= ~small & ~tired
                         winners, cells, child, flesh = winners[can], cells[can], child[can], flesh[can]
                         self.hp[winners] -= flesh
                         self.weak[winners] = 1.0

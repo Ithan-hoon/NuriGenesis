@@ -192,6 +192,10 @@ for step in range(1, a.years * year + 1):
             "mouth_share": acc["mouth"] / n,
             "rest_share": acc["rest"] / n,
             "repro_share": acc["reproduce"] / n,
+            "repro_small": acc.get("repro_small", 0),
+            "repro_tired": acc.get("repro_tired", 0),
+            "repro_lean": acc.get("repro_weak", 0),
+            "can_repro": float(((life.hp >= getattr(life.cfg, "repro_grown", 0.0) * FLESH * life.genome[:, G_SIZE]) & (life.weak <= 1e-9)).mean()) if life.n else 0.0,
             "mouth_hit": acc["mouth_hit"] / max(acc["mouth"], 1),
             "bite_share": acc["bite"] / n,
             "bite_hit": acc["bite_hits"] / max(acc["bite"], 1),
@@ -216,6 +220,7 @@ for step in range(1, a.years * year + 1):
         print(f"        털 {row['fur_gene']:.2f}, 추운 주민 {row['cold']:.0%}, 더운 주민 {row['hot']:.0%}, 추위·더위로 죽음 {row['temp_dead']}", flush=True)
         print(f"        식성 {row['diet']:.2f} (풀 쪽 {row['diet_lo']:.0%}, 고기 쪽 {row['diet_hi']:.0%}), 주검이 있는 칸 {row['carcass_cells']}, 먹은 주검 {row['carrion']:.0f}, 독으로 죽음 {row['tox_dead']}, 내성 {row['tol'][0]:.2f}/{row['tol'][1]:.2f}/{row['tol'][2]:.2f}, 독 있는 식물 {row['toxic_plants']:.0%}", flush=True)
         print(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸, 눈 {row['night_gene']:.2f} (밤눈 쪽 {row['night_eyes']:.0%}) | 흡수 {row['absorb_gene']:.2f} (위쪽 {row['absorb_top']:.2f}, 주민 하나가 턴마다 얻은 에너지 {row['absorbed']:.3f}) | 땅의 풀 평균 {row['plant_mean']:.2f}, 뿌리 평균 {row['root_land']:.2f}", flush=True)
+        print(f"        출산: 낳을 수 있는 몸 {row['can_repro']:.0%} | 낳으려다 못 낳음: 덜 자라서 {row['repro_small']}, 아직 약해서 {row['repro_tired']}, 낳으면 죽을 몸이라 {row['repro_lean']}", flush=True)
         print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
         print(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", flush=True)
         if island.any():
