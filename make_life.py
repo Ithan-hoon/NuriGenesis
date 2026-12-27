@@ -89,6 +89,9 @@ if a.set:
 life = Life(w, lcfg)
 if resumed is not None:
     life = resumed
+    for kv in a.set:  # 이어 돌릴 때 바꾼 수치는 저장된 주민의 설정에 덮어쓴다
+        k, v = kv.split("=")
+        setattr(life.cfg, k, type(getattr(lcfg, k))(float(v)))
 rec = None
 if not a.no_record:
     from nuri.planet_replay import PlanetRecorder
