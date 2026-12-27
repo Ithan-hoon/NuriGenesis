@@ -64,9 +64,9 @@ import numpy as np
 
 from nuri.core import DIAGONAL, DIRS
 
-A_FWD, A_LEFT, A_RIGHT, A_MOUTH, A_REST, A_REPRO, A_BITE, A_SNIFF = range(8)  # 앞으로, 왼쪽으로 돌기, 오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기, 킁킁
-N_ACTIONS = 8
-ACTION_NAMES = ["forward", "turn_left", "turn_right", "mouth", "rest", "reproduce", "bite"]
+A_FWD, A_LEFT, A_RIGHT, A_MOUTH, A_REST, A_REPRO, A_BITE, A_SNIFF, A_SPIT = range(9)  # 앞으로, 왼쪽으로 돌기, 오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기, 킁킁, 뱉기
+N_ACTIONS = 9
+ACTION_NAMES = ["forward", "turn_left", "turn_right", "mouth", "rest", "reproduce", "bite", "sniff", "spit"]
 
 N_RING, N_SECT = 5, 5  # 눈의 자리: 가까이~멀리 5 × 왼쪽~오른쪽 5
 N_EYE = N_RING * N_SECT
@@ -86,10 +86,10 @@ SMELL_DIR = np.rint(np.arctan2(SMELL_OX, -SMELL_OY) / (np.pi / 4.0)).astype(np.i
 N_SMELL = 3 * 8  # 8방향 × (냄새의 세기, 낯선 냄새, 살 냄새)
 N_MARK = 4  # 몸 냄새 표식의 숫자 개수
 N_TOX = 3  # 독의 종류: 0 = 살을 깎는 독, 1 = 굼뜨게 하는 독, 2 = 말리는 독
-N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX + 3 + N_EYE + 8 + N_EYE + 3 * 8  # (그 뒤 25개 = 눈에 보이는 주검, 맨 끝 24개 = 8방향 × 식물의 냄새 셋) # (맨 끝 8개 = 메모 칸에서 읽은 것) # (그 뒤 3개 = 발밑 식물의 냄새, 맨 끝 25개 = 눈에 보이는 식물의 색) (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
+N_IN = 4 * N_EYE + 2 + 4 + N_SMELL + 1 + 8 + 2 + N_TOX + 3 + N_EYE + 8 + N_EYE + 3 * 8 + 1  # (맨 끝 1개 = 입에 든 것: 살이면 +, 풀이면 -, 크기는 한 입에 대한 비율) (그 뒤 25개 = 눈에 보이는 주검, 맨 끝 24개 = 8방향 × 식물의 냄새 셋) # (맨 끝 8개 = 메모 칸에서 읽은 것) # (그 뒤 3개 = 발밑 식물의 냄새, 맨 끝 25개 = 눈에 보이는 식물의 색) (그 뒤: 썩는 냄새 8방향, 발밑 주검의 양과 썩은 정도, 몸에 든 독 3) # (맨 끝 1개 = 춥다/덥다) 눈(식물, 다른 주민의 몸 크기, 높낮이, 물 깊이) + 발밑(식물, 물) + 자기 에너지·몸 크기·물기·살집 + 코
 N_HID = 32  # 가운데 층의 최대 칸 수 (쓸 수 있는 칸 수는 유전자)
 N_MEMO = 8  # 메모 칸의 최대 개수
-N_OUT = N_ACTIONS + N_MEMO  # 뇌가 내놓는 것: 행동마다의 점수 + 메모 칸에 적을 것
+N_OUT = N_ACTIONS + N_MEMO + 1  # 뇌가 내놓는 것: 행동마다의 점수 + 메모 칸에 적을 것 + 삼킴 (0보다 크면 입에 든 것을 삼킨다)
 N_BRAIN = N_IN * N_HID + N_HID + N_HID * N_OUT + N_OUT
 G_SIZE = N_BRAIN  # 다 자란 크기 (1 = 기준)
 G_BABY = N_BRAIN + 1  # 태어날 때의 크기 (다 자란 크기에 대한 비율)
@@ -107,7 +107,8 @@ G_HID = N_BRAIN + 10 + N_MARK + N_TOX  # 쓸 수 있는 가운데 층의 칸 수
 G_NIGHT = N_BRAIN + 11 + N_MARK + N_TOX  # 눈: 0 = 낮눈 (낮에 잘 보고 밤에 못 본다), 1 = 밤눈 (그 반대). 둘 다 잘 볼 수는 없다
 G_ABSORB = N_BRAIN + 12 + N_MARK + N_TOX  # 흡수: 0 = 먹어서만 사는 몸 (동물), 1 = 햇빛과 흙에서 빨아들여 사는 몸 (식물, 걷지 못한다)
 N_PARAMS = N_BRAIN + 13 + N_MARK + N_TOX
-N_MIND = N_IN + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
+N_VIEW = N_IN - 1  # 뷰어에 보내는 입력의 수 (입에 든 것은 주민 머리에 따로 적는다)
+N_MIND = N_VIEW + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
 MIND_SCALE[N_EYE : 2 * N_EYE] = 2.0  # 다른 주민의 몸 크기
 MIND_SCALE[4 * N_EYE + 3] = 2.0  # 자기 몸 크기
@@ -286,6 +287,12 @@ class Life:
         self.reek = np.zeros(0)  # 몸에 밴 냄새 (1 = 다 뱀, 물에 씻기면 준다)
         self.tox = np.zeros((0, N_TOX))  # 몸에 든 독
         self.memo = np.zeros((0, N_MEMO))  # 메모 칸에 적힌 것
+        self.hold = np.zeros(0)  # 입에 든 것의 양 (풀이면 식물의 양, 살이면 살의 양)
+        self.hold_kind = np.zeros(0, dtype=np.int64)  # 0 = 없음, 1 = 풀, 2 = 산 주민의 살, 3 = 주검
+        self.hold_ripe = np.zeros(0)  # 입에 든 풀이 익은 정도 (뜯을 때 그 칸의 풀이 찬 정도)
+        self.hold_rot = np.zeros(0)  # 입에 든 주검이 썩은 정도
+        self.hold_tox = np.zeros((0, N_TOX))  # 삼키면 몸에 들어올 독
+        self.swallow = np.zeros(0, dtype=bool)  # 이번 턴에 삼킴을 골랐나
         if not hasattr(planet, "carcass"):
             planet.carcass = np.zeros(planet.land.shape)  # 칸마다 남은 주검의 살
             planet.rot = np.zeros(planet.land.shape)  # 그 주검이 썩은 정도 (0~1)
@@ -314,6 +321,8 @@ class Life:
     def genome(self, full) -> None:
         full = np.asarray(full, dtype=np.float32)
         self.genome_width = full.shape[1]  # 옛 기록은 유전자 수가 다를 수 있다
+        if full.shape[1] < N_BRAIN:
+            raise ValueError("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (입력과 출력의 수가 바뀌었다). 이 저장 파일의 주민은 쓸 수 없다.")
         self.brain = np.ascontiguousarray(full[:, :N_BRAIN])
         t = full[:, N_BRAIN:]
         self.traits = np.zeros((len(full), N_PARAMS - N_BRAIN), dtype=np.float32)
@@ -386,6 +395,12 @@ class Life:
         self.reek = np.concatenate([self.reek, np.ones(k)])
         self.tox = np.concatenate([self.tox, np.zeros((k, N_TOX))])
         self.memo = np.concatenate([self.memo, np.zeros((k, N_MEMO))])
+        self.hold = np.concatenate([self.hold, np.zeros(k)])
+        self.hold_kind = np.concatenate([self.hold_kind, np.zeros(k, dtype=np.int64)])
+        self.hold_ripe = np.concatenate([self.hold_ripe, np.zeros(k)])
+        self.hold_rot = np.concatenate([self.hold_rot, np.zeros(k)])
+        self.hold_tox = np.concatenate([self.hold_tox, np.zeros((k, N_TOX))])
+        self.swallow = np.concatenate([self.swallow, np.zeros(k, dtype=bool)])
         self.walk = np.concatenate([self.walk, np.zeros(k)])
         self.face = np.concatenate([self.face, self.rng.integers(0, 8, size=k)])
         self.age = np.concatenate([self.age, np.zeros(k, dtype=np.int64)])
@@ -511,7 +526,37 @@ class Life:
         lean = np.clip((self.hp / np.maximum(self.frame, 1e-9) - cfg.lean_die) / (1.0 - cfg.lean_die), 0.0, 1.0)  # 살집: 1 = 뼈대만큼 참, 0 = 죽는 선
         light = self.sight()[:, None]  # 어두우면 (밤눈은 밝으면) 눈에 들어오는 것이 흐려진다. 발밑과 냄새는 그대로
         plant, others, rise, water, hue, seen_dead = plant * light, others * light, rise * light, water * light, hue * light, seen_dead * light
-        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], smell, np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None] * sniffed, np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)) * sniffed, hue, self.memo, seen_dead, self._plant_far], axis=1).astype(np.float32)
+        return np.concatenate([plant, others, rise, water, foot, me, body[:, None], self.wet[:, None], lean[:, None], smell, np.clip(np.subtract(*self.feel(body)[::-1]), -1.0, 1.0)[:, None], self._rot_smell, np.clip(p.carcass[self.y, self.x] / FLESH, 0.0, 1.0)[:, None], p.rot[self.y, self.x][:, None] * sniffed, np.clip(self.tox / np.maximum(body, 1e-9)[:, None], 0.0, 1.0), np.tanh(self.genome[:, G_NOSE].astype(np.float64)[:, None] * p.plant_smell(self.y, self.x)) * sniffed, hue, self.memo, seen_dead, self._plant_far, self.mouth_feel(body)[:, None]], axis=1).astype(np.float32)
+
+    def mouth_feel(self, body=None) -> np.ndarray:
+        """입에 든 것: 살이면 +, 풀이면 -, 크기는 한 입에 대한 비율 (0 = 빈 입)."""
+        cfg = self.cfg
+        body = self.body() if body is None else body
+        full = np.where(self.hold_kind == 1, cfg.bite * body, cfg.bite_flesh * self.hp)
+        return np.where(self.hold_kind == 1, -1.0, 1.0) * np.clip(self.hold / np.maximum(full, 1e-9), 0.0, 1.0) * (self.hold > 0)
+
+    def _drop_flesh(self, ys, xs, amt, rot) -> None:
+        """살을 칸에 주검으로 떨어뜨린다 (이미 있던 주검과 섞이면 썩은 정도도 섞인다)."""
+        if len(ys) == 0:
+            return
+        p = self.p
+        u, inv = np.unique(ys * self.W + xs, return_inverse=True)
+        a, ar = np.bincount(inv, weights=amt), np.bincount(inv, weights=amt * rot)
+        uy, ux = u // self.W, u % self.W
+        old = p.carcass[uy, ux]
+        p.rot[uy, ux] = (old * p.rot[uy, ux] + ar) / np.maximum(old + a, 1e-9)
+        p.carcass[uy, ux] = old + a
+
+    def _drop_hold(self, who) -> None:
+        """입에 든 것을 발밑에 내려놓는다: 풀은 그 칸의 양분으로, 살은 주검으로."""
+        who = who[self.hold[who] > 0]
+        if len(who) == 0:
+            return
+        pl = self.hold_kind[who] == 1
+        np.add.at(self.p.nutr, (self.y[who[pl]], self.x[who[pl]]), self.hold[who[pl]] * self.p.cfg.nutr_body)
+        fl = who[~pl]
+        self._drop_flesh(self.y[fl], self.x[fl], self.hold[fl], self.hold_rot[fl])
+        self.hold[who], self.hold_kind[who], self.hold_ripe[who], self.hold_rot[who], self.hold_tox[who] = 0.0, 0, 0.0, 0.0, 0.0
 
     def feel(self, body=None):
         """추위와 더위: 편한 띠에서 얼마나 벗어났나 (10도를 1로). (춥다, 덥다)"""
@@ -585,21 +630,22 @@ class Life:
             h = h * usable
             out = np.matmul(w[:, b:c].reshape(n, N_OUT, N_HID), h[:, :, None])[:, :, 0] + w[:, c:N_BRAIN]
         logits = out[:, :N_ACTIONS]
-        self.memo = np.tanh(out[:, N_ACTIONS:]) * (np.arange(N_MEMO)[None, :] < np.floor(g[:, G_MEMO])[:, None])  # 쓸 수 있는 칸에만 적힌다
+        self.swallow = out[:, N_ACTIONS + N_MEMO] > 0.0  # 삼킴: 행동과 따로, 턴마다 고른다
+        self.memo = np.tanh(out[:, N_ACTIONS : N_ACTIONS + N_MEMO]) * (np.arange(N_MEMO)[None, :] < np.floor(g[:, G_MEMO])[:, None])  # 쓸 수 있는 칸에만 적힌다
         # 뷰어용: 이번 턴에 본 것, 가운데 층의 값, 행동마다의 확률 (계산에는 쓰지 않는다)
         pr = np.exp(logits - logits.max(axis=1, keepdims=True))
         pr /= pr.sum(axis=1, keepdims=True)
         m = np.empty((n, N_MIND), dtype=np.uint8)
-        m[:, :N_IN] = np.round(np.clip(inp / MIND_SCALE, -1.0, 1.0) * 127).astype(np.int8).view(np.uint8)
-        m[:, N_IN : N_IN + N_HID] = np.round(h * 127).astype(np.int8).view(np.uint8)
-        m[:, N_IN + N_HID :] = np.round(pr * 255)
+        m[:, :N_VIEW] = np.round(np.clip(inp / MIND_SCALE, -1.0, 1.0)[:, :N_VIEW] * 127).astype(np.int8).view(np.uint8)
+        m[:, N_VIEW : N_VIEW + N_HID] = np.round(h * 127).astype(np.int8).view(np.uint8)
+        m[:, N_VIEW + N_HID :] = np.round(pr * 255)
         self.last_mind = m
         return np.argmax(logits + self.rng.gumbel(size=logits.shape), axis=1)
 
     def step(self) -> dict:
         cfg, p = self.cfg, self.p
         W, H = self.W, self.H
-        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "repro_small": 0, "repro_tired": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0, "deaths_tox": 0, "carrion": 0.0}
+        st = {"births": 0, "deaths_starve": 0, "deaths_age": 0, "spawned": 0, "ate": 0.0, "mouth_hit": 0, "blocked_moves": 0, "age_at_death": 0, "repro_weak": 0, "repro_small": 0, "repro_tired": 0, "deaths_thirst": 0, "deaths_drown": 0, "drinks": 0, "in_deep": 0, "in_water": 0, "steps_ready": 0, "bite_hits": 0, "flesh_eaten": 0.0, "deaths_bitten": 0, "deaths_temp": 0, "deaths_tox": 0, "carrion": 0.0, "torn": 0.0, "spat": 0, "swallowed": 0, "holding": 0}
         counts = np.zeros(N_ACTIONS, dtype=np.int64)
 
         if self.n > 0:
@@ -671,6 +717,7 @@ class Life:
                     self.y[winners] = cells // W
 
             # 입에 넣기: 발밑의 것을 입에 넣는다. 식물이면 뜯고, 민물이면 마신다 (둘 다 있으면 둘 다).
+            # 뜯은 것은 입에 든다. 삼킴을 같이 골랐으면 이 턴에 삼키고, 아니면 물고 있는다. 입이 차 있으면 더 넣지 못한다 (물은 마신다).
             eaters = np.flatnonzero(action == A_MOUTH)
             if len(eaters):
                 ex, ey = self.x[eaters], self.y[eaters]
@@ -679,23 +726,22 @@ class Life:
                 st["drinks"] = int(fresh.sum())
                 # 발밑에 주검이 있으면 주검을 먹는다 (식물은 그대로 둔다)
                 on_carc = p.carcass[ey, ex] > 0.05
-                take = np.where(on_carc, np.minimum(p.carcass[ey, ex], cfg.bite_flesh * self.hp[eaters]), 0.0)
+                free = self.hold[eaters] <= 0.0
+                take = np.where(on_carc & free, np.minimum(p.carcass[ey, ex], cfg.bite_flesh * self.hp[eaters]), 0.0)
                 p.carcass[ey, ex] -= take
-                gain = take * cfg.flesh_energy * cfg.meat_back * eff_meat[eaters]
-                self.energy[eaters] += gain
-                self.meat[eaters] += gain
-                self.tox[eaters, 2] += take / FLESH * p.rot[ey, ex] * cfg.rot_tox
-                st["carrion"] = float(take.sum())
-                amt = np.where(on_carc, 0.0, np.minimum(p.plant[ey, ex], cfg.bite * body[eaters]))  # 몸이 크면 한 입도 크다
+                amt = np.where(on_carc | ~free, 0.0, np.minimum(p.plant[ey, ex], cfg.bite * body[eaters]))  # 몸이 크면 한 입도 크다
                 pg = p.gene[ey, ex]
                 kind = np.clip(pg[:, 6].astype(np.int64), 0, N_TOX - 1)
-                np.add.at(self.tox, (eaters, kind), amt * np.clip(pg[:, 5], 0.0, 1.0) * cfg.plant_tox)
                 ripe = np.clip(p.plant[ey, ex], 0.0, 1.0) ** cfg.ripe_curve  # 덜 자란 풀은 싱겁다: 한 입의 값이 그 칸의 풀이 찬 정도에 비례한다 (뜯기 전의 양)
                 p.plant[ey, ex] -= amt
-                self.energy[eaters] += amt * ripe * cfg.plant_energy * eff_plant[eaters] - cfg.cost_mouth
-                self.gut[eaters] += amt * p.cfg.nutr_body
-                self.wet[eaters] = np.minimum(1.0, self.wet[eaters] + amt * ripe * cfg.plant_water)  # 물기도 같은 곡선
-                st["ate"] = float(amt.sum())
+                self.energy[eaters] -= cfg.cost_mouth
+                gc, gp = take > 0.0, amt > 0.0
+                c = eaters[gc]  # 주검을 문 주민: 썩은 만큼 말리는 독이 따라온다
+                self.hold[c], self.hold_kind[c], self.hold_rot[c] = take[gc], 3, p.rot[ey, ex][gc]
+                self.hold_tox[c, 2] = take[gc] / FLESH * p.rot[ey, ex][gc] * cfg.rot_tox
+                g = eaters[gp]  # 풀을 뜯은 주민: 그 풀의 독이 따라온다
+                self.hold[g], self.hold_kind[g], self.hold_ripe[g] = amt[gp], 1, ripe[gp]
+                self.hold_tox[g, kind[gp]] = amt[gp] * np.clip(pg[:, 5], 0.0, 1.0)[gp] * cfg.plant_tox
                 st["mouth_hit"] = int((amt > 0.01).sum())
             # 물기: 바로 앞 칸의 주민을 문다. 뜯어낸 살이 곧 먹이다.
             hurt_bite = np.zeros(self.n)
@@ -711,13 +757,39 @@ class Life:
                     tear = cfg.bite_flesh * self.hp[bi] * (1.0 - cfg.weak_slow * self.weak[bi]) * numb[bi]
                     np.add.at(hurt_bite, tg, tear)
                     got = tear * np.minimum(1.0, self.hp[tg] / hurt_bite[tg])  # 여럿이 물면 있는 살을 나눠 갖는다
-                    self.energy[bi] += got * cfg.flesh_energy * cfg.meat_back * eff_meat[bi]
-                    self.meat[bi] += got * cfg.flesh_energy * cfg.meat_back * eff_meat[bi]
                     hurt_bite = np.minimum(hurt_bite, self.hp)
+                    # 뜯긴 살에는 물린 몸의 독이 그만큼 딸려 나온다. 빈 입이면 입에 들고, 입이 차 있으면 물린 주민의 칸에 떨어진다.
+                    gone = hurt_bite / np.maximum(self.hp, 1e-9)
+                    free = self.hold[bi] <= 0.0
+                    h = bi[free]
+                    self.hold[h], self.hold_kind[h], self.hold_rot[h] = got[free], 2, 0.0
+                    self.hold_tox[h] = self.tox[tg[free]] * (got[free] / np.maximum(self.hp[tg[free]], 1e-9))[:, None]
+                    self._drop_flesh(self.y[tg[~free]], self.x[tg[~free]], got[~free], np.zeros(int((~free).sum())))
+                    self.tox *= (1.0 - gone)[:, None]
                     self.hp -= hurt_bite
                     st["bite_hits"] = len(bi)
-                    st["flesh_eaten"] = float(got.sum())
+                    st["torn"] = float(got.sum())
             self.bitten = hurt_bite > 0
+            # 뱉기: 입에 든 것을 발밑에 내려놓는다
+            spit = np.flatnonzero((action == A_SPIT) & (self.hold > 0.0))
+            st["spat"] = len(spit)
+            self._drop_hold(spit)
+            # 삼킴: 입에 든 것이 몸으로 들어온다 (이 턴에 문 것도). 따라온 독도 같이 들어온다.
+            sw = np.flatnonzero(self.swallow & (self.hold > 0.0))
+            if len(sw):
+                amt, k = self.hold[sw], self.hold_kind[sw]
+                pl = k == 1
+                e_pl = amt * self.hold_ripe[sw] * cfg.plant_energy * eff_plant[sw]
+                e_fl = amt * cfg.flesh_energy * cfg.meat_back * eff_meat[sw]
+                self.energy[sw] += np.where(pl, e_pl, e_fl)
+                self.meat[sw] += np.where(pl, 0.0, e_fl)
+                self.gut[sw] += np.where(pl, amt * p.cfg.nutr_body, 0.0)
+                self.wet[sw] = np.minimum(1.0, self.wet[sw] + np.where(pl, amt * self.hold_ripe[sw] * cfg.plant_water, 0.0))  # 물기도 같은 곡선
+                self.tox[sw] += self.hold_tox[sw]
+                st["ate"], st["flesh_eaten"], st["carrion"] = float(amt[pl].sum()), float(amt[k == 2].sum()), float(amt[k == 3].sum())
+                st["swallowed"] = len(sw)
+                self.hold[sw], self.hold_kind[sw], self.hold_ripe[sw], self.hold_rot[sw], self.hold_tox[sw] = 0.0, 0, 0.0, 0.0, 0.0
+            st["holding"] = int((self.hold > 0.0).sum())
             np.minimum(self.energy, cfg.max_energy * body, out=self.energy)
 
             # 목마름과 물에 빠짐: 살이 깎인다
@@ -837,13 +909,14 @@ class Life:
             if dead.any():
                 st["age_at_death"] = int(self.age[dead].sum())
                 np.add.at(p.nutr, (self.y[dead], self.x[dead]), self.gut[dead])
+                self._drop_hold(np.flatnonzero(dead))  # 입에 물고 있던 것도 그 자리에 떨어진다
                 # 죽은 몸의 살은 그 칸에 주검으로 남는다 (이미 있던 주검과 섞이면 그만큼 덜 썩은 것이 된다)
                 left = np.clip(self.hp[dead], 0.0, None)
                 before = p.carcass[self.y[dead], self.x[dead]] * p.rot[self.y[dead], self.x[dead]]
                 np.add.at(p.carcass, (self.y[dead], self.x[dead]), left)
                 p.rot[self.y[dead], self.x[dead]] = before / np.maximum(p.carcass[self.y[dead], self.x[dead]], 1e-9)
                 keep = ~dead
-                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "memo", "walk", "face", "age", "gen", "last_action", "last_mind"):
+                for name in ("ids", "x", "y", "energy", "gut", "hp", "hp0", "wet", "frame", "weak", "bitten", "meat", "reek", "tox", "memo", "hold", "hold_kind", "hold_ripe", "hold_rot", "hold_tox", "swallow", "walk", "face", "age", "gen", "last_action", "last_mind"):
                     setattr(self, name, getattr(self, name)[keep])
                 self._keep_genomes(keep)
             # (1을 넘는 양분은 세계 쪽이 깊은 바다의 통으로 걷어 간다. 여기서 자르면 사라진다)

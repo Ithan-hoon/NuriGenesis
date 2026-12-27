@@ -28,7 +28,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 21
+VERSION = 22
 
 
 def _bytes(img) -> bytes:
@@ -37,7 +37,9 @@ def _bytes(img) -> bytes:
     return struct.pack("<i", len(data)) + data
 
 
-CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("diet", "u1"), ("tox", "u1", (3,)), ("tol", "u1", (3,)), ("memo", "u1"), ("hid", "u1"), ("night", "u1"), ("absorb", "u1"), ("grown", "u1"), ("weak", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"), ("action", "u1"), ("energy", "u1"), ("gen", "<u2"), ("wet", "u1"), ("swim", "u1"), ("water", "u1"), ("speed", "u1"), ("face", "u1"), ("fov", "u1"), ("nose", "u1"), ("scent", "u1"), ("meat", "u1"), ("fur", "u1"), ("feel", "i1"), ("diet", "u1"), ("tox", "u1", (3,)), ("tol", "u1", (3,)), ("memo", "u1"), ("hid", "u1"), ("night", "u1"), ("absorb", "u1"), ("grown", "u1"), ("weak", "u1"), ("hold", "u1"), ("hold_kind", "u1"), ("swallow", "u1"), ("mind", "u1", (life_mod.N_MIND,))])
+# v22: 행동 9개 (8 = 뱉기). 주민마다 입에 든 양(uint8, 255 = 한 입 가득), 입에 든 것의 종류(0 없음, 1 풀, 2 산 주민의 살, 3 주검), 이번 턴에 삼킴을 골랐나(0/1)가 더해짐 (주민 머리 43바이트).
+#      mind = 본 것 229 + 가운데 층 32 + 확률 9 = 270바이트 (뇌의 230번째 입력인 '입에 든 것'은 mind에 넣지 않고 머리에 적는다).
 # v21: 주민마다 자란 정도(uint8, 255 = 다 자란 크기)와 낳은 뒤 약해진 정도(uint8, 255 = 방금 낳음)가 더해짐 (주민 머리 40바이트). 머리 끝에 낳을 수 있는 크기의 선(1000을 곱한 정수)이 더해짐.
 # v20: 주민마다 흡수(uint8, 0 = 먹어서만 사는 몸, 255 = 빨아들여 사는 몸)가 더해짐 (주민 머리 38바이트).
 # v19: 주민마다 눈(uint8, 0 = 낮눈, 255 = 밤눈)이 더해짐 (주민 머리 37바이트). 군락(한 입이 한 칸의 5%)과 뿌리는 기록 형식을 바꾸지 않는다.
@@ -91,6 +93,9 @@ class PlanetRecorder:
         rec["absorb"] = np.clip(255.0 * life.genome[:, life_mod.G_ABSORB], 0, 255)
         rec["grown"] = np.clip(255.0 * life.hp / (life_mod.FLESH * life.genome[:, life_mod.G_SIZE]), 0, 255)
         rec["weak"] = np.ceil(np.clip(255.0 * life.weak, 0, 255))
+        rec["hold"] = np.ceil(np.clip(255.0 * np.abs(life.mouth_feel(body)), 0, 255))
+        rec["hold_kind"] = life.hold_kind
+        rec["swallow"] = life.swallow
         rec["memo"] = np.floor(life.genome[:, life_mod.G_MEMO])
         rec["diet"] = np.clip(255.0 * life.genome[:, life_mod.G_DIET], 0, 255)
         rec["tox"] = np.clip(255.0 * life.tox / np.maximum(body, 1e-9)[:, None], 0, 255)
