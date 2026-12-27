@@ -255,5 +255,11 @@ life.gpu = None  # 그래픽카드의 것은 저장하지 않는다
 (out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
 if life.seed_off_step >= 0:
     print(f"창세 보충이 꺼진 때: 주민을 올린 뒤 {life.seed_off_step / year:.2f}년")
+cap_step = getattr(life, "seed_cap_step", -1)
+if cap_step >= 0:
+    print(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년")
+result = {"outcome": "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(sum(r.get("spawned", 0) for r in rows))}
+(out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+print(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)")
 (out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"끝: {time.time() - t0:.0f}초 → {out}")

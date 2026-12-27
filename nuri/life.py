@@ -218,6 +218,7 @@ class LifeConfig:
     memo_keep: float = 0.03  # 메모 칸 하나를 갖고 있는 데 드는 유지비 (배)
     mut_memo: float = 0.2
     seed_off: float = 2.0  # 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
+    seed_years: float = 0.0  # 보충의 한도: 주민을 올린 뒤 이만큼의 해가 지나면 보충을 멈춘다 (0이면 한도 없음). 그 뒤 0마리가 되면 멸망 (2026-12-28)
     mut_speed: float = 0.05
     first_swim: float = 0.1
 
@@ -953,6 +954,10 @@ class Life:
         if self.seeding and self.n >= cfg.seed_off * cfg.min_pop:
             self.seeding = False  # 자립했다. 이제부터는 멸종하면 멸종이다.
             self.seed_off_step = self.step_count
+        cap = getattr(cfg, "seed_years", 0.0)
+        if self.seeding and cap > 0 and self.step_count >= cap * p.cfg.year:
+            self.seeding = False  # 한도에 닿았다. 붙지 못한 세계는 이제 채워주지 않는다
+            self.seed_cap_step = self.step_count
         if cfg.min_pop > 0 and self.seeding and self.n < cfg.min_pop:
             st["spawned"] = self._spawn_random(cfg.min_pop - self.n)
 
