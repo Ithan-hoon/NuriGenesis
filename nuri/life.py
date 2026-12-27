@@ -230,6 +230,10 @@ class LifeConfig:
 
     init_weight_sigma: float = 1.0
     mut_sigma: float = 0.05
+    # 드물게 바뀌는 변이 (2026-12-27): 새끼는 대부분 부모 그대로이고, 가끔 몇 군데만 바뀐다. 0이면 옛 방식 (전부 매번 흔들림)
+    mut_rate_brain: float = 0.001  # 뇌의 숫자 하나가 바뀔 확률 (8천 개 가운데 여덟 개쯤)
+    mut_brain: float = 1.0  # 바뀔 때의 크기 (뇌를 처음 만들 때의 크기와 같다)
+    mut_rate_body: float = 0.05  # 몸의 유전자 하나가 바뀔 확률. 바뀔 때의 크기는 전과 같다 (mut_*)
 
 
 class _Genome:
@@ -834,8 +838,12 @@ class Life:
                 ok = occ[ty, tx] < 0  # 빈 칸이면 어디든 낳는다. 바다와 깊은 물에도 (헤엄 못 치는 새끼는 몸의 규칙대로 빠진다)
                 if ok.any():
                     winners, cells = self._resolve(parents[ok], (ty * W + tx)[ok])
+                    parent = self.genome[winners]
+                    rare = getattr(cfg, "mut_rate_brain", 0.0) > 0.0
                     noise = self.rng.standard_normal((len(winners), N_PARAMS)) * cfg.mut_sigma
-                    child = self.genome[winners] + noise.astype(np.float32)
+                    if rare:  # 뇌: 숫자 몇 개만 크게 바뀐다. 몸의 유전자는 아래에서 고른다
+                        noise[:, :N_BRAIN] = (self.rng.random((len(winners), N_BRAIN)) < cfg.mut_rate_brain) * self.rng.standard_normal((len(winners), N_BRAIN)) * cfg.mut_brain
+                    child = parent + noise.astype(np.float32)
                     if cfg.body_mode:
                         # 유전자 둘은 따로 변한다: 다 자란 크기는 비율로, 태어날 때의 크기는 더하기로
                         k = len(winners)
@@ -853,6 +861,10 @@ class Life:
                         child[:, G_SCENT] = np.clip(self.genome[winners, G_SCENT] * np.exp(self.rng.standard_normal(k) * cfg.mut_scent), 0.05, 3.0)
                         child[:, G_FOV] = np.clip(self.genome[winners, G_FOV] + self.rng.standard_normal(k) * cfg.mut_fov, cfg.fov_min, 360.0)
                         child[:, G_SWIM] = np.clip(self.genome[winners, G_SWIM] + self.rng.standard_normal(k) * cfg.mut_swim, 0.0, 1.0)
+                    if rare:  # 몸의 유전자: 뽑힌 것만 바뀌고 나머지는 부모 그대로
+                        hit = self.rng.random((len(winners), N_PARAMS - N_BRAIN)) < cfg.mut_rate_body
+                        child[:, N_BRAIN:] = np.where(hit, child[:, N_BRAIN:], parent[:, N_BRAIN:])
+                    if cfg.body_mode:
                         flesh = FLESH * child[:, G_SIZE] * child[:, G_BABY]  # 새끼의 몸은 어미의 살에서 나온다
                         can = self.hp[winners] - flesh >= cfg.lean_die * self.frame[winners]  # 낳고 남는 몸이 죽는 선 위여야 한다
                         st["repro_weak"] = int((~can).sum())
