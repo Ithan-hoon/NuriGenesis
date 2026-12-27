@@ -209,7 +209,7 @@ class LifeConfig:
     first_night: float = 0.0  # 창세 주민의 눈 (낮눈)
     first_absorb: float = 0.1  # 창세 주민의 흡수 (한낮의 기름진 빈 땅에 가만히 있으면 딱 본전인 정도)
     mut_absorb: float = 0.03
-    absorb_k: float = 10.0  # 흡수 1인 몸이 가장 좋은 자리에서 턴마다 얻는 에너지 = 가만히 있을 때의 유지비 × 이 값
+    absorb_k: float = 2.0  # (2026-12-27 전에는 10: 흡수만으로 먹고살아 식물 쪽으로 쏠렸다) 흡수 1인 몸이 가장 좋은 자리에서 턴마다 얻는 에너지 = 가만히 있을 때의 유지비 × 이 값
     mut_night: float = 0.05
     first_hid: float = 16.0  # 창세 주민의 가운데 층 칸 수
     hid_keep: float = 0.01  # 가운데 층 한 칸을 갖고 있는 데 드는 유지비 (배)
