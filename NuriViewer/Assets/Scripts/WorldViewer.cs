@@ -724,20 +724,20 @@ public class WorldViewer : MonoBehaviour
 
         Head(x0, y, "특징"); y += 22f;
         float grown = now.grown[i] / 255f;
-        Stat(x0, y, k++, "몸 크기", version >= 21 ? grown : Mathf.Clamp01(now.body[i] / 2f), version >= 21 ? string.Format("{0:0.00} ({1:0}%)", now.body[i], grown * 100f) : string.Format("{0:0.00}", now.body[i]), cTrait);
+        Stat(x0, y, k++, "성장", version >= 21 ? grown : Mathf.Clamp01(now.body[i] / 2f), version >= 21 ? string.Format("{0:0}% (크기 {1:0.00})", grown * 100f, now.body[i]) : string.Format("크기 {0:0.00}", now.body[i]), cTrait);
         float sp = now.speed[i] / 255f * 3f, stride = Mathf.Min(1f, sp * Mathf.Pow(Mathf.Max(now.body[i], 0.0001f), 1f / 3f));
-        Stat(x0, y, k++, "걸음", stride, stride > 0f ? string.Format("한 칸 {0:0.0}턴", 1f / stride) : "", cTrait);
+        Stat(x0, y, k++, "이동 속도", stride, stride > 0f ? string.Format("한 칸 {0:0.0}턴", 1f / stride) : "", cTrait);
         float ng = now.night[i] / 255f, dd = (DayLight() - nightLight) / Mathf.Max(1e-6f, 1f - nightLight);
         float vis = version >= 19 ? nightLight + (1f - nightLight) * ((1f - ng) * dd + ng * (1f - dd)) : 1f;
-        Stat(x0, y, k++, "지금 보임", vis, Pct(vis), cTrait);
+        Stat(x0, y, k++, "시력", vis, Pct(vis), cTrait);
         float sc = now.scent[i] / 255f, mt = now.meat[i] / 255f;
         Stat(x0, y, k++, "몸 냄새", sc, string.Format("{0:0.00}", sc * 3f), cTrait);
         Stat(x0, y, k++, "살 냄새", mt, Pct(mt), cTrait);
         float dt = now.diet[i] / 255f, fromPlant = Mathf.Exp(-(dt / 0.6f) * (dt / 0.6f)), fromMeat = Mathf.Exp(-((1f - dt) / 0.6f) * ((1f - dt) / 0.6f));
-        Stat(x0, y, k++, "풀에서 건짐", fromPlant, Pct(fromPlant), cTrait);
-        Stat(x0, y, k++, "살에서 건짐", fromMeat, Pct(fromMeat), cTrait);
+        Stat(x0, y, k++, "풀 소화", fromPlant, Pct(fromPlant), cTrait);
+        Stat(x0, y, k++, "고기 소화", fromMeat, Pct(fromMeat), cTrait);
         float wk = now.weak[i] / 255f;
-        Stat(x0, y, k++, "낳고 약함", wk, wk > 0f ? Pct(wk) : "", cTrait);
+        Stat(x0, y, k++, "출산 후유증", wk, wk > 0f ? Pct(wk) : "", cTrait);
         y += ((k + 1) / 2) * 21f + 6f; k = 0;
 
         Head(x0, y, "유전자"); y += 22f;
@@ -752,9 +752,9 @@ public class WorldViewer : MonoBehaviour
 
     // 분포: 유전자마다 띠 하나. 밝을수록 그 값의 주민이 많다. 노란 금 = 고른 주민.
     bool showDist = false;
-    const int DistBins = 32;
+    const int DistBins = 20;
     readonly int[] hist = new int[DistBins];
-    const float DistW = 468f, DistH = 300f;
+    const float DistW = 648f, DistH = 204f;   // 높이는 미니맵과 같다
     void DrawDist(Rect r, int selIndex)
     {
         Fill(r, new Color(0.05f, 0.05f, 0.06f, 0.94f));
@@ -762,7 +762,8 @@ public class WorldViewer : MonoBehaviour
         var dark = new Color(0.13f, 0.13f, 0.15f);
         for (int g = 0; g < GeneNames.Length; g++)
         {
-            float y = r.y + 30f + g * 20f, bx = r.x + 96f;
+            int rows = (GeneNames.Length + 1) / 2;
+            float lx = r.x + 8f + (g / rows) * 320f, y = r.y + 32f + (g % rows) * 24f, bx = lx + 88f;
             Array.Clear(hist, 0, DistBins);
             float sum = 0f; int top = 1;
             for (int i = 0; i < now.n; i++)
@@ -773,12 +774,12 @@ public class WorldViewer : MonoBehaviour
                 if (++hist[bin] > top) top = hist[bin];
             }
             GUI.color = Color.white;
-            GUI.Label(new Rect(r.x + 8f, y - 3f, 88f, 22f), GeneNames[g]);
+            GUI.Label(new Rect(lx, y - 3f, 88f, 22f), GeneNames[g]);
             for (int k = 0; k < DistBins; k++)
-                Fill(new Rect(bx + k * 9f, y, 9f, 15f), hist[k] == 0 ? dark : Color.Lerp(new Color(0.22f, 0.2f, 0.38f), new Color(0.8f, 0.72f, 1f), Mathf.Sqrt(hist[k] / (float)top)));
-            if (selIndex >= 0) Fill(new Rect(bx + Mathf.Clamp01(Gene(selIndex, g)) * DistBins * 9f - 1f, y - 2f, 2f, 19f), Color.yellow);
+                Fill(new Rect(bx + k * 8f, y, 8f, 15f), hist[k] == 0 ? dark : Color.Lerp(new Color(0.22f, 0.2f, 0.38f), new Color(0.8f, 0.72f, 1f), Mathf.Sqrt(hist[k] / (float)top)));
+            if (selIndex >= 0) Fill(new Rect(bx + Mathf.Clamp01(Gene(selIndex, g)) * DistBins * 8f - 1f, y - 2f, 2f, 19f), Color.yellow);
             GUI.color = Color.white;
-            if (now.n > 0) GUI.Label(new Rect(bx + DistBins * 9f + 8f, y - 3f, 70f, 22f), GeneText(g, sum / now.n));
+            if (now.n > 0) GUI.Label(new Rect(bx + DistBins * 8f + 6f, y - 3f, 62f, 22f), GeneText(g, sum / now.n));
         }
         GUI.color = Color.white;
     }
@@ -1013,9 +1014,9 @@ public class WorldViewer : MonoBehaviour
         var tools = new Rect(mainRect.xMax - (4f * bs + 11f) - pad, mainRect.yMax - 192f - pad, 4f * bs + 11f, 192f);
 
         bool runsOpen = showRuns || fs == null;
-        var popup = new Rect(mainRect.xMax - 468f, topH + 6f, 460f, runsOpen ? 250f : 520f);
+        var popup = new Rect(mainRect.xMax - 468f, topH + 6f, 460f, runsOpen ? 250f : 580f);
         bool overPopup = (runsOpen || showHelp) && popup.Contains(ev.mousePosition);
-        var distRect = new Rect(mm.xMax + 12f, mainRect.yMax - DistH - pad, DistW, DistH);
+        var distRect = new Rect(mm.xMax + 12f, mainRect.yMax - DistH - pad + 2f, DistW, DistH);
         bool distOpen = ready && showDist && version >= 11;
         bool overFloat = ready && (mm.Contains(ev.mousePosition) || tools.Contains(ev.mousePosition) || (distOpen && distRect.Contains(ev.mousePosition)));
 
@@ -1247,7 +1248,7 @@ public class WorldViewer : MonoBehaviour
             GUILayout.Space(6f);
             GUILayout.Label("주민\n밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림, 동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다,  붉은 기운 = 살 냄새가 나는 주민\n땅의 붉은 얼룩 = 주검 (썩으면 거무스름)\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸\n미니맵: 분홍 점 = 주민, 노란 점 = 따라가는 주민, 흰 네모 = 지금 보는 자리");
             GUILayout.Space(6f);
-            GUILayout.Label("고른 주민의 칸\n시각: 식물, 주민과 주검, 높낮이, 물을 본 것. 흰 점 = 자기, 위 = 향한 쪽\n신경망: 본 것과 맡은 것이 행동으로 바뀌는 중간 단계. 색 = 칸이 켜진 정도\n행동: 막대 = 그 행동을 고를 확률, 노란 테두리 = 실제로 고른 것\n기억: 지난 턴에 적어 두고 이번 턴에 읽는 칸\n후각: 둘레 8방향에서 오는 냄새. 흰 점 = 자기, 위 = 앞\n지금 = 있는 그대로, 특징 = 현재 값, 유전자 = 물려받은 것\n분포: 밝을수록 그 값의 주민이 많다. 노란 금 = 고른 주민, 오른쪽 숫자 = 평균");
+            GUILayout.Label("고른 주민의 칸\n시각: 식물, 주민과 주검, 높낮이, 물을 본 것. 흰 점 = 자기, 위 = 향한 쪽\n신경망: 본 것과 맡은 것이 행동으로 바뀌는 중간 단계. 색 = 칸이 켜진 정도\n행동: 막대 = 그 행동을 고를 확률, 노란 테두리 = 실제로 고른 것\n기억: 지난 턴에 적어 두고 이번 턴에 읽는 칸\n후각: 둘레 8방향에서 오는 냄새. 흰 점 = 자기, 위 = 앞\n지금 = 있는 그대로, 특징 = 현재 값, 유전자 = 물려받은 것\n시력 = 지금 밝기에서 눈이 보이는 정도 (낮눈은 밤에 떨어진다)\n풀 소화·고기 소화 = 먹은 것에서 에너지를 건지는 비율 (식성이 정한다)\n출산 후유증 = 낳은 뒤 한동안 약해진 정도\n분포: 밝을수록 그 값의 주민이 많다. 노란 금 = 고른 주민, 오른쪽 숫자 = 평균");
             GUILayout.EndArea();
         }
 
