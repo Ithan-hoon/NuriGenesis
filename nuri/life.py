@@ -107,6 +107,24 @@ G_HID = N_BRAIN + 10 + N_MARK + N_TOX  # 쓸 수 있는 가운데 층의 칸 수
 G_NIGHT = N_BRAIN + 11 + N_MARK + N_TOX  # 눈: 0 = 낮눈 (낮에 잘 보고 밤에 못 본다), 1 = 밤눈 (그 반대). 둘 다 잘 볼 수는 없다
 G_ABSORB = N_BRAIN + 12 + N_MARK + N_TOX  # 흡수: 0 = 먹어서만 사는 몸 (동물), 1 = 햇빛과 흙에서 빨아들여 사는 몸 (식물, 걷지 못한다)
 N_PARAMS = N_BRAIN + 13 + N_MARK + N_TOX
+# 몸의 유전자: (이름, 자리, 개수, 낮은 끝, 높은 끝). 설정의 first_이름 (처음 값), spread_이름 (처음 값이 흩어진 너비), evolve_이름 (진화하는가)이 여기에 딸린다.
+# 시야각의 낮은 끝은 설정 (fov_min)을 쓴다.
+GENES = (
+    ("size", G_SIZE, 1, 0.01, 100.0),
+    ("baby", G_BABY, 1, 0.05, 0.9),
+    ("swim", G_SWIM, 1, 0.0, 1.0),
+    ("speed", G_SPEED, 1, 0.2, 3.0),
+    ("fov", G_FOV, 1, None, 360.0),
+    ("nose", G_NOSE, 1, 0.01, 3.0),
+    ("scent", G_SCENT, 1, 0.05, 3.0),
+    ("fur", G_FUR, 1, 0.0, 2.0),
+    ("diet", G_DIET, 1, 0.0, 1.0),
+    ("tol", G_TOL, N_TOX, 0.0, 1.0),
+    ("memo", G_MEMO, 1, 0.0, float(N_MEMO)),
+    ("hid", G_HID, 1, 1.0, float(N_HID)),
+    ("night", G_NIGHT, 1, 0.0, 1.0),
+    ("absorb", G_ABSORB, 1, 0.0, 1.0),
+)
 N_VIEW = N_IN - 1  # 뷰어에 보내는 입력의 수 (입에 든 것은 주민 머리에 따로 적는다)
 N_MIND = N_VIEW + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
@@ -235,6 +253,42 @@ class LifeConfig:
     mut_rate_brain: float = 0.001  # 뇌의 숫자 하나가 바뀔 확률 (8천 개 가운데 여덟 개쯤)
     mut_brain: float = 1.0  # 바뀔 때의 크기 (뇌를 처음 만들 때의 크기와 같다)
     mut_rate_body: float = 0.05  # 몸의 유전자 하나가 바뀔 확률. 바뀔 때의 크기는 전과 같다 (mut_*)
+    # ---- 유전자마다: 처음 값 (first_), 처음 값이 흩어진 너비 (spread_, 0이면 모두 같은 값), 진화하는가 (evolve_, False면 새끼가 어미의 값을 그대로 받는다) (2026-12-28)
+    first_size: float = 1.0  # 창세 주민의 다 자란 크기 (전에는 코드에 박혀 있었다)
+    first_baby: float = 1.0 / 3.0  # 창세 주민의 태어날 때 크기 (전에는 코드에 박혀 있었다)
+    first_speed: float = 1.0  # 창세 주민의 속도 (전에는 코드에 박혀 있었다)
+    first_nose: float = 1.0  # 창세 주민의 후각 (전에는 코드에 박혀 있었다)
+    first_scent: float = 1.0  # 창세 주민의 몸 냄새의 세기 (전에는 코드에 박혀 있었다)
+    first_tol: float = 0.0  # 창세 주민의 독 내성 (전에는 코드에 박혀 있었다)
+    spread_size: float = 0.0  # 창세 주민의 다 자란 크기가 흩어진 너비
+    spread_baby: float = 0.0  # 창세 주민의 태어날 때 크기가 흩어진 너비
+    spread_speed: float = 0.0  # 창세 주민의 속도가 흩어진 너비
+    spread_fov: float = 0.0  # 창세 주민의 시야각가 흩어진 너비
+    spread_nose: float = 0.0  # 창세 주민의 후각가 흩어진 너비
+    spread_scent: float = 0.0  # 창세 주민의 몸 냄새의 세기가 흩어진 너비
+    spread_diet: float = 0.0  # 창세 주민의 식성가 흩어진 너비
+    spread_hid: float = 0.0  # 창세 주민의 가운데 층 칸 수가 흩어진 너비
+    spread_swim: float = 0.0  # 창세 주민의 헤엄가 흩어진 너비
+    spread_fur: float = 0.0  # 창세 주민의 털가 흩어진 너비
+    spread_night: float = 0.0  # 창세 주민의 밤눈가 흩어진 너비
+    spread_absorb: float = 0.0  # 창세 주민의 흡수가 흩어진 너비
+    spread_tol: float = 0.0  # 창세 주민의 독 내성가 흩어진 너비
+    spread_memo: float = 0.0  # 창세 주민의 메모 칸 수가 흩어진 너비
+    evolve_size: bool = True  # 다 자란 크기가 진화하는가
+    evolve_baby: bool = True  # 태어날 때 크기가 진화하는가
+    evolve_speed: bool = True  # 속도가 진화하는가
+    evolve_fov: bool = True  # 시야각가 진화하는가
+    evolve_nose: bool = True  # 후각가 진화하는가
+    evolve_scent: bool = True  # 몸 냄새의 세기가 진화하는가
+    evolve_diet: bool = True  # 식성가 진화하는가
+    evolve_hid: bool = True  # 가운데 층 칸 수가 진화하는가
+    evolve_swim: bool = True  # 헤엄가 진화하는가
+    evolve_fur: bool = True  # 털가 진화하는가
+    evolve_night: bool = True  # 밤눈가 진화하는가
+    evolve_absorb: bool = True  # 흡수가 진화하는가
+    evolve_tol: bool = True  # 독 내성가 진화하는가
+    evolve_memo: bool = True  # 메모 칸 수가 진화하는가
+    evolve_mark: bool = True  # 무늬가 진화하는가
 
 
 class _Genome:
@@ -427,6 +481,14 @@ class Life:
         self.x[who], self.y[who] = cells % self.W, cells // self.W
         return k
 
+    def _fixed_genes(self) -> list:
+        """진화하지 않게 둔 유전자의 자리들"""
+        cfg = self.cfg
+        cols = [c for name, at, cnt, lo, hi in GENES if not getattr(cfg, "evolve_" + name, True) for c in range(at, at + cnt)]
+        if not getattr(cfg, "evolve_mark", True):
+            cols += list(range(G_MARK, G_MARK + N_MARK))
+        return cols
+
     def _spawn_random(self, k: int) -> int:
         """무작위 뇌를 가진 주민을 식물이 있는 빈 땅에 놓는다."""
         cfg = self.cfg
@@ -438,20 +500,12 @@ class Life:
             return 0
         cells = self.rng.choice(free, size=k, replace=False)
         genome = (self.rng.standard_normal((k, N_PARAMS)) * cfg.init_weight_sigma).astype(np.float32)
-        genome[:, G_SIZE] = 1.0
-        genome[:, G_BABY] = 1.0 / 3.0
-        genome[:, G_SWIM] = cfg.first_swim
-        genome[:, G_SPEED] = 1.0
-        genome[:, G_FOV] = cfg.first_fov
-        genome[:, G_NOSE] = 1.0
-        genome[:, G_FUR] = cfg.first_fur
-        genome[:, G_DIET] = cfg.first_diet
-        genome[:, G_MEMO] = cfg.first_memo
-        genome[:, G_HID] = cfg.first_hid
-        genome[:, G_NIGHT] = cfg.first_night
-        genome[:, G_ABSORB] = cfg.first_absorb
-        genome[:, G_TOL : G_TOL + N_TOX] = 0.0
-        genome[:, G_SCENT] = 1.0
+        for name, at, cnt, lo, hi in GENES:
+            v = np.full((k, cnt), float(getattr(cfg, "first_" + name)))
+            spread = float(getattr(cfg, "spread_" + name, 0.0))
+            if spread > 0.0:  # 너비가 0이면 난수를 뽑지 않는다 (전과 같은 결과가 나오게)
+                v = np.clip(v + self.rng.standard_normal((k, cnt)) * spread, cfg.fov_min if lo is None else lo, hi)
+            genome[:, at : at + cnt] = v
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
         self._append(cells % self.W, cells // self.W, np.full(k, cfg.init_energy), np.zeros(k, dtype=np.int64), genome, np.full(k, FLESH))
         self.hp0[-k:] = FLESH / 3.0
@@ -865,6 +919,9 @@ class Life:
                     if rare:  # 몸의 유전자: 뽑힌 것만 바뀌고 나머지는 부모 그대로
                         hit = self.rng.random((len(winners), N_PARAMS - N_BRAIN)) < cfg.mut_rate_body
                         child[:, N_BRAIN:] = np.where(hit, child[:, N_BRAIN:], parent[:, N_BRAIN:])
+                    fixed = self._fixed_genes()
+                    if fixed:  # 진화하지 않게 둔 유전자는 어미의 값을 그대로 받는다 (난수는 전과 똑같이 뽑은 뒤라 다른 유전자의 결과는 달라지지 않는다)
+                        child[:, fixed] = parent[:, fixed]
                     if cfg.body_mode:
                         flesh = FLESH * child[:, G_SIZE] * child[:, G_BABY]  # 새끼의 몸은 어미의 살에서 나온다
                         can = self.hp[winners] - flesh >= cfg.lean_die * self.frame[winners]  # 낳고 남는 몸이 죽는 선 위여야 한다
