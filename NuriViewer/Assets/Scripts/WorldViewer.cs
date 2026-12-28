@@ -93,6 +93,7 @@ public class WorldViewer : MonoBehaviour
     float scanTimer = 0f;
     List<string> pieceList = new List<string>();   // 조각으로 쌓인 세계를 볼 때: 그 세계의 조각 전부 (해의 차례)
     int pieceAt = -1;                              // 지금 보는 조각이 그 가운데 몇째인지
+    bool sampleMode = false;                       // 표본을 골라 열었다: 그 표본 (1해)만 돌려 본다. 아니면 이어진 최근 기록을 본다
     float speedExp = 5f;     // 초당 2^speedExp 프레임
     int step;
     float season;
@@ -121,6 +122,7 @@ public class WorldViewer : MonoBehaviour
         FindRuns();
         string def = Path.Combine(runsRoot, "life", "seed1", "world.nurw");
         path = PlayerPrefs.GetString(PrefKey, def);
+        sampleMode = IsPiece(path) && InSamples(path);
         english = PlayerPrefs.GetInt(LangKey, 0) == 1;
         font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 14);
         white = Texture2D.whiteTexture;
@@ -144,7 +146,7 @@ public class WorldViewer : MonoBehaviour
             {
                 DateTime t = File.GetLastWriteTimeUtc(f);
                 if (!IsPiece(f)) { found.Add(f); when[f] = t; continue; }
-                string root = WorldRoot(f);
+                string root = PieceGroup(f);   // 목록의 한 줄: 세계의 최근 기록, 또는 표본 하나
                 if (!first.ContainsKey(root)) { first[root] = f; when[root] = t; }
                 else
                 {
@@ -172,6 +174,18 @@ public class WorldViewer : MonoBehaviour
         if (Path.GetFileName(d) == "pieces") return true;
         string up = Path.GetDirectoryName(d);
         return up != null && Path.GetFileName(up) == "samples";
+    }
+
+    static bool InSamples(string p)
+    {
+        string d = Path.GetDirectoryName(p);
+        return d != null && Path.GetFileName(d) != "pieces";
+    }
+
+    // 같이 묶이는 조각들의 폴더: 표본이면 그 표본의 폴더 (samples/100year), 아니면 pieces
+    static string PieceGroup(string p)
+    {
+        return InSamples(p) ? Path.GetDirectoryName(p) : Path.Combine(WorldRoot(p), "pieces");
     }
 
     static string WorldRoot(string p)
@@ -220,8 +234,27 @@ public class WorldViewer : MonoBehaviour
 
     void RefreshPieces()
     {
-        pieceList = IsPiece(path) ? PiecesOf(path) : new List<string>();
-        double me = IsPiece(path) ? PieceYear(path) : -1.0;
+        pieceList = new List<string>();
+        pieceAt = -1;
+        if (!IsPiece(path)) return;
+        var all = PiecesOf(path);
+        double me = PieceYear(path);
+        int at = all.FindIndex(x => PieceYear(x) == me);
+        if (at < 0) return;
+        if (sampleMode && InSamples(all[at]))
+        {
+            // 표본: 그 표본의 폴더에 든 조각만 (1해)
+            string dir = Path.GetDirectoryName(all[at]);
+            pieceList = all.FindAll(x => Path.GetDirectoryName(x) == dir);
+        }
+        else
+        {
+            // 이어진 기록: 반 해씩 끊기지 않고 이어지는 조각들만. 해가 건너뛰는 데서 끊는다
+            int a = at, b = at;
+            while (a > 0 && PieceYear(all[a]) - PieceYear(all[a - 1]) < 0.75) a--;
+            while (b < all.Count - 1 && PieceYear(all[b + 1]) - PieceYear(all[b]) < 0.75) b++;
+            pieceList = all.GetRange(a, b - a + 1);
+        }
         pieceAt = pieceList.FindIndex(x => PieceYear(x) == me);
     }
 
@@ -240,7 +273,9 @@ public class WorldViewer : MonoBehaviour
         {
             string root = WorldRoot(full);
             if (root.StartsWith(runsRoot)) root = root.Substring(runsRoot.Length).TrimStart('\\', '/');
-            return root.Replace('\\', '/') + "  " + PieceYear(full).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + T("해~", "y~");
+            root = root.Replace('\\', '/');
+            if (InSamples(full)) return root + "  " + Path.GetFileName(Path.GetDirectoryName(full)) + T(" 표본", " sample");
+            return root + T("  최근 기록", "  recent");
         }
         string dir = Path.GetDirectoryName(full);
         if (dir.StartsWith(runsRoot)) dir = dir.Substring(runsRoot.Length).TrimStart('\\', '/');
@@ -478,7 +513,7 @@ public class WorldViewer : MonoBehaviour
             {
                 // 끝을 따라갈 때: 더 새 조각이 생겼으면 그리로 넘어간다
                 string last = LastPiece(path);
-                if (last != null && PieceYear(last) > PieceYear(path)) { SwitchPiece(last); if (fs == null) return; }
+                if (last != null && PieceYear(last) > PieceYear(path)) { sampleMode = false; SwitchPiece(last); if (fs == null) return; }
             }
         }
         if (frameCount == 0) return;
@@ -488,9 +523,8 @@ public class WorldViewer : MonoBehaviour
             pos += Time.unscaledDeltaTime * Mathf.Pow(2f, speedExp);
             if (pos > frameCount - 1)   // 마지막 장면을 넘으면 (아래에서 pos를 마지막 장면에 묶으니 frameCount에는 닿지 못한다)
             {
-                // 조각이면 다음 조각으로 이어 간다. 다음이 없거나 조각이 아니면 처음부터
-                string nx = IsPiece(path) ? NeighborPiece(path, 1) : null;
-                if (nx != null) { SwitchPiece(nx); if (fs == null || frameCount == 0) return; }
+                // 조각이면 같이 묶인 것 (표본 1해, 또는 이어진 기록) 안에서 다음 조각으로. 그 끝에서는 그 처음으로 돌아간다
+                if (pieceAt >= 0 && pieceList.Count > 1) { SwitchPiece(pieceList[(pieceAt + 1) % pieceList.Count]); if (fs == null || frameCount == 0) return; }
                 pos = 0f;
             }
         }
@@ -1455,10 +1489,11 @@ public class WorldViewer : MonoBehaviour
             runsScroll = GUILayout.BeginScrollView(runsScroll, GUILayout.Height(150f));
             for (int i = 0; i < runs.Count; i++)
             {
-                bool cur = fs != null && (runs[i] == path || (IsPiece(runs[i]) && IsPiece(path) && WorldRoot(runs[i]) == WorldRoot(path)));
+                bool cur = fs != null && (runs[i] == path || (IsPiece(runs[i]) && IsPiece(path) && InSamples(runs[i]) == sampleMode && (sampleMode ? PieceGroup(runs[i]) == PieceGroup(path) : WorldRoot(runs[i]) == WorldRoot(path))));
                 if (GUILayout.Button((cur ? "▶ " : "") + RunName(runs[i]), GUILayout.Height(20)) && !cur)
                 {
                     path = runs[i];
+                    sampleMode = IsPiece(path) && InSamples(path);
                     Open();
                     active = true;
                     showRuns = false;
