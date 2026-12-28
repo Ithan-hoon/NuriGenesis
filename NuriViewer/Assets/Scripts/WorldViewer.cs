@@ -752,9 +752,9 @@ public class WorldViewer : MonoBehaviour
 
     // 분포: 유전자마다 띠 하나. 밝을수록 그 값의 주민이 많다. 노란 금 = 고른 주민.
     bool showDist = false;
-    const int DistBins = 20;
+    const int DistBins = 28;
     readonly int[] hist = new int[DistBins];
-    const float DistW = 648f, DistH = 204f;   // 높이는 미니맵과 같다
+    const float DistW = 776f, DistH = 204f;   // 높이는 미니맵과 같다
     void DrawDist(Rect r, int selIndex)
     {
         Fill(r, new Color(0.05f, 0.05f, 0.06f, 0.94f));
@@ -763,7 +763,7 @@ public class WorldViewer : MonoBehaviour
         for (int g = 0; g < GeneNames.Length; g++)
         {
             int rows = (GeneNames.Length + 1) / 2;
-            float lx = r.x + 8f + (g / rows) * 320f, y = r.y + 32f + (g % rows) * 24f, bx = lx + 88f;
+            float lx = r.x + 8f + (g / rows) * 384f, y = r.y + 32f + (g % rows) * 24f, bx = lx + 88f;
             Array.Clear(hist, 0, DistBins);
             float sum = 0f; int top = 1;
             for (int i = 0; i < now.n; i++)
