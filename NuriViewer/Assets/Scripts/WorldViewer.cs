@@ -107,7 +107,7 @@ public class WorldViewer : MonoBehaviour
         "걷기 (북)", "걷기 (북동)", "걷기 (동)", "걷기 (남동)", "걷기 (남)", "걷기 (남서)", "걷기 (서)", "걷기 (북서)",
         "입에 넣기", "쉬기", "번식", "물기"
     };
-    static readonly string[] ActionNames8 = { "앞으로 걷기", "왼쪽으로 돌기", "오른쪽으로 돌기", "입에 넣기", "쉬기", "번식", "물기", "킁킁", "뱉기" };
+    static readonly string[] ActionNames8 = { "앞으로", "왼쪽 돌기", "오른쪽 돌기", "입에 넣기", "쉬기", "번식", "물기", "킁킁", "뱉기" };
     static readonly int[] FaceX = { 0, 1, 1, 1, 0, -1, -1, -1 }, FaceY = { -1, -1, 0, 1, 1, 1, 0, -1 };
 
     void Start()
@@ -697,7 +697,7 @@ public class WorldViewer : MonoBehaviour
     }
 
     // 고른 주민의 막대들: 지금 (있는 그대로) / 특징 (현재 값) / 유전자 (물려받은 것)
-    const float StatsH = 472f;
+    const float StatsH = 452f;
     void DrawStats(int i, float x0, float y0)
     {
         int b = i * MindSize, s3 = i * 3;
@@ -747,7 +747,7 @@ public class WorldViewer : MonoBehaviour
         int wq = now.water[i] & 3;
         GUI.color = Color.white;
         GUI.Label(new Rect(x0, y, 410f, 22f), "있는 곳: " + (wq == 2 ? "깊은 물 (헤엄)" : wq == 1 ? "얕은 물" : "땅") + ((now.water[i] & 4) != 0 ? "   방금 물렸다!" : ""));
-        if (version >= 21) GUI.Label(new Rect(x0, y + 20f, 410f, 22f), grown < reproGrown ? string.Format("덜 자라서 못 낳는 몸 (낳으려면 {0:0}%)", reproGrown * 100f) : wk > 0f ? "낳고 아직 약한 몸" : "낳을 수 있는 몸");
+
     }
 
     // 분포: 유전자마다 띠 하나. 밝을수록 그 값의 주민이 많다. 노란 금 = 고른 주민.
@@ -1175,7 +1175,7 @@ public class WorldViewer : MonoBehaviour
                 float sx = mainRect.xMax + 10f, sy = topH + 4f, sw = sideW - 20f;
                 if (selIndex >= 0)
                 {
-                    GUI.Label(new Rect(sx, sy, 300f, 22f), "주민 #" + now.id[selIndex] + "   세대 " + now.gen[selIndex]);
+                    GUI.Label(new Rect(sx, sy, 300f, 22f), "주민 #" + now.id[selIndex] + "   세대 " + now.gen[selIndex] + (version >= 21 ? (now.grown[selIndex] / 255f < reproGrown ? "   미성년" : "   성체") : ""));
                     if (GUI.Button(new Rect(sx + sw - 56f, sy, 56f, 20f), "놓기")) selectedId = -1;
                     // 뇌 (시각·신경망·행동·기억·후각), 그 아래 막대들. 창이 낮으면 세로로 굴린다.
                     float contentH = (version >= 8 ? BrainH + 8f : 0f) + (version >= 11 ? StatsH : 30f);
