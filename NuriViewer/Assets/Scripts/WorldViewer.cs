@@ -475,7 +475,7 @@ public class WorldViewer : MonoBehaviour
         else if (playing)
         {
             pos += Time.unscaledDeltaTime * Mathf.Pow(2f, speedExp);
-            if (pos >= frameCount)
+            if (pos > frameCount - 1)   // 마지막 장면을 넘으면 (아래에서 pos를 마지막 장면에 묶으니 frameCount에는 닿지 못한다)
             {
                 // 조각이면 다음 조각으로 이어 간다. 다음이 없거나 조각이 아니면 처음부터
                 string nx = IsPiece(path) ? NeighborPiece(path, 1) : null;
