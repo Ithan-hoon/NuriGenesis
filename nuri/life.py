@@ -125,6 +125,7 @@ GENES = (
     ("night", G_NIGHT, 1, 0.0, 1.0),
     ("absorb", G_ABSORB, 1, 0.0, 1.0),
 )
+GONE_IS_ZERO = ("swim", "fur", "night", "absorb", "tol", "memo", "scent")  # 없애면 값이 0이 되는 유전자 (식성은 따로: 무엇이든 온전히 소화한다)
 N_VIEW = N_IN - 1  # 뷰어에 보내는 입력의 수 (입에 든 것은 주민 머리에 따로 적는다)
 N_MIND = N_VIEW + N_HID + N_ACTIONS  # 뷰어에 보여 줄 것: 본 것, 가운데 층, 행동별 확률
 MIND_SCALE = np.ones(N_IN)
@@ -263,32 +264,42 @@ class LifeConfig:
     spread_size: float = 0.0  # 창세 주민의 다 자란 크기가 흩어진 너비
     spread_baby: float = 0.0  # 창세 주민의 태어날 때 크기가 흩어진 너비
     spread_speed: float = 0.0  # 창세 주민의 속도가 흩어진 너비
-    spread_fov: float = 0.0  # 창세 주민의 시야각가 흩어진 너비
-    spread_nose: float = 0.0  # 창세 주민의 후각가 흩어진 너비
+    spread_fov: float = 0.0  # 창세 주민의 시야각이 흩어진 너비
+    spread_nose: float = 0.0  # 창세 주민의 후각이 흩어진 너비
     spread_scent: float = 0.0  # 창세 주민의 몸 냄새의 세기가 흩어진 너비
-    spread_diet: float = 0.0  # 창세 주민의 식성가 흩어진 너비
+    spread_diet: float = 0.0  # 창세 주민의 식성이 흩어진 너비
     spread_hid: float = 0.0  # 창세 주민의 가운데 층 칸 수가 흩어진 너비
-    spread_swim: float = 0.0  # 창세 주민의 헤엄가 흩어진 너비
-    spread_fur: float = 0.0  # 창세 주민의 털가 흩어진 너비
-    spread_night: float = 0.0  # 창세 주민의 밤눈가 흩어진 너비
+    spread_swim: float = 0.0  # 창세 주민의 헤엄이 흩어진 너비
+    spread_fur: float = 0.0  # 창세 주민의 털이 흩어진 너비
+    spread_night: float = 0.0  # 창세 주민의 밤눈이 흩어진 너비
     spread_absorb: float = 0.0  # 창세 주민의 흡수가 흩어진 너비
-    spread_tol: float = 0.0  # 창세 주민의 독 내성가 흩어진 너비
+    spread_tol: float = 0.0  # 창세 주민의 독 내성이 흩어진 너비
     spread_memo: float = 0.0  # 창세 주민의 메모 칸 수가 흩어진 너비
     evolve_size: bool = True  # 다 자란 크기가 진화하는가
     evolve_baby: bool = True  # 태어날 때 크기가 진화하는가
     evolve_speed: bool = True  # 속도가 진화하는가
-    evolve_fov: bool = True  # 시야각가 진화하는가
-    evolve_nose: bool = True  # 후각가 진화하는가
+    evolve_fov: bool = True  # 시야각이 진화하는가
+    evolve_nose: bool = True  # 후각이 진화하는가
     evolve_scent: bool = True  # 몸 냄새의 세기가 진화하는가
-    evolve_diet: bool = True  # 식성가 진화하는가
+    evolve_diet: bool = True  # 식성이 진화하는가
     evolve_hid: bool = True  # 가운데 층 칸 수가 진화하는가
-    evolve_swim: bool = True  # 헤엄가 진화하는가
-    evolve_fur: bool = True  # 털가 진화하는가
-    evolve_night: bool = True  # 밤눈가 진화하는가
+    evolve_swim: bool = True  # 헤엄이 진화하는가
+    evolve_fur: bool = True  # 털이 진화하는가
+    evolve_night: bool = True  # 밤눈이 진화하는가
     evolve_absorb: bool = True  # 흡수가 진화하는가
-    evolve_tol: bool = True  # 독 내성가 진화하는가
+    evolve_tol: bool = True  # 독 내성이 진화하는가
     evolve_memo: bool = True  # 메모 칸 수가 진화하는가
     evolve_mark: bool = True  # 무늬가 진화하는가
+    # ---- 기능 유전자를 없애기: False면 그 능력이 세계에서 통째로 사라진다 (2026-12-28)
+    has_swim: bool = True  # 헤엄 유전자가 있는가. 없애면 아무도 헤엄치지 못한다 (모두 0)
+    has_fur: bool = True  # 털 유전자가 있는가. 없애면 모두 맨몸이다 (모두 0)
+    has_night: bool = True  # 밤눈 유전자가 있는가. 없애면 모두 낮눈이다 (모두 0)
+    has_absorb: bool = True  # 흡수 유전자가 있는가. 없애면 아무도 흡수하지 못한다 (모두 0)
+    has_tol: bool = True  # 독 내성 유전자가 있는가. 없애면 아무도 독에 내성이 없다 (모두 0)
+    has_memo: bool = True  # 메모 칸 유전자가 있는가. 없애면 아무도 기억하지 못한다 (메모 칸 0개)
+    has_mark: bool = True  # 무늬 유전자가 있는가. 없애면 모두 무늬가 같아서 낯선 냄새가 나지 않는다
+    has_diet: bool = True  # 식성 유전자가 있는가. 없애면 풀이든 살이든 온전히 (1로) 소화한다
+    has_scent: bool = True  # 몸 냄새 유전자가 있는가. 없애면 주민의 몸에서 냄새가 나지 않고, 냄새를 죽이는 유지비도 없다
 
 
 class _Genome:
@@ -484,8 +495,8 @@ class Life:
     def _fixed_genes(self) -> list:
         """진화하지 않게 둔 유전자의 자리들"""
         cfg = self.cfg
-        cols = [c for name, at, cnt, lo, hi in GENES if not getattr(cfg, "evolve_" + name, True) for c in range(at, at + cnt)]
-        if not getattr(cfg, "evolve_mark", True):
+        cols = [c for name, at, cnt, lo, hi in GENES if not (getattr(cfg, "evolve_" + name, True) and getattr(cfg, "has_" + name, True)) for c in range(at, at + cnt)]  # 없앤 유전자도 바뀌지 않는다
+        if not (getattr(cfg, "evolve_mark", True) and getattr(cfg, "has_mark", True)):
             cols += list(range(G_MARK, G_MARK + N_MARK))
         return cols
 
@@ -505,7 +516,11 @@ class Life:
             spread = float(getattr(cfg, "spread_" + name, 0.0))
             if spread > 0.0:  # 너비가 0이면 난수를 뽑지 않는다 (전과 같은 결과가 나오게)
                 v = np.clip(v + self.rng.standard_normal((k, cnt)) * spread, cfg.fov_min if lo is None else lo, hi)
+            if name in GONE_IS_ZERO and not getattr(cfg, "has_" + name, True):
+                v = 0.0  # 없앤 유전자: 그 능력이 없다
             genome[:, at : at + cnt] = v
+        if not getattr(cfg, "has_mark", True):
+            genome[:, G_MARK : G_MARK + N_MARK] = 0.0  # 무늬가 없다: 모두 같아서 낯선 냄새가 나지 않는다
         # 창세 주민은 다 자란 몸으로 놓는다 (태어날 때의 살은 유전자대로 적어 둔다)
         self._append(cells % self.W, cells // self.W, np.full(k, cfg.init_energy), np.zeros(k, dtype=np.int64), genome, np.full(k, FLESH))
         self.hp0[-k:] = FLESH / 3.0
@@ -719,11 +734,13 @@ class Life:
             cold, heat = self.feel(body)
             diet = np.clip(self.genome[:, G_DIET].astype(np.float64), 0.0, 1.0)
             eff_plant, eff_meat = np.exp(-((diet / cfg.diet_width) ** 2)), np.exp(-(((1.0 - diet) / cfg.diet_width) ** 2))
+            if not getattr(cfg, "has_diet", True):  # 식성 유전자를 없앴다: 풀이든 살이든 온전히 소화한다
+                eff_plant, eff_meat = np.ones_like(diet), np.ones_like(diet)
             tol = self.genome[:, G_TOL : G_TOL + N_TOX].astype(np.float64)
             conc = self.tox / np.maximum(body, 1e-9)[:, None]  # 몸에 든 독의 진하기
             numb = 1.0 - np.clip(conc[:, 1], 0.0, 0.9)  # 굼뜨게 하는 독: 걸음과 무는 힘이 준다
             self.meat *= cfg.meat_fade
-            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.tol_keep * tol.sum(axis=1)) * (1.0 + cfg.memo_keep * np.floor(self.genome[:, G_MEMO]) + cfg.hid_keep * np.floor(self.genome[:, G_HID])) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + cfg.hide_keep * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
+            self.energy -= cfg.cost_base * body**cfg.upkeep_exp * (1.0 + cfg.swim_keep * swim) * (1.0 + cfg.cold_cost * cold) * (1.0 + cfg.tol_keep * tol.sum(axis=1)) * (1.0 + cfg.memo_keep * np.floor(self.genome[:, G_MEMO]) + cfg.hid_keep * np.floor(self.genome[:, G_HID])) * (1.0 + cfg.weak_cost * self.weak) * (1.0 + cfg.nose_keep * self.genome[:, G_NOSE].astype(np.float64) ** 2 + (cfg.hide_keep if getattr(cfg, "has_scent", True) else 0.0) * np.clip(1.0 - self.genome[:, G_SCENT], 0.0, None))
             # 흡수: 입을 쓰지 않아도 햇빛과 발밑의 흙 (얕은 바다에서는 물)에서 조금 빨아들인다. 식물이 사는 방식이다.
             # 해가 있어야 하고, 흙에 양분과 물기가 있어야 하고, 얼지 않아야 하고, 그 칸의 풀에 가려진 만큼 덜 받는다. 얻은 만큼 흙의 양분이 몸으로 들어온다.
             absorb = np.clip(self.genome[:, G_ABSORB].astype(np.float64), 0.0, 1.0)
