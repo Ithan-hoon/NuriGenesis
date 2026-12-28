@@ -64,9 +64,13 @@ CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"),
 class PlanetRecorder:
     """every 스텝마다 그림을, life가 있으면 life_every 스텝마다 주민을 남긴다."""
 
-    def __init__(self, path: str | Path, planet, every: int, start: int = 0, life=None, life_every: int = 2):
+    def __init__(self, path: str | Path, planet, every: int, start: int = 0, life=None, life_every: int = 2, append: bool = False, first: bool = True):
         self.every, self.start, self.life, self.life_every = every, start, life, life_every
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        if append:  # 멈춰 둔 실행을 이을 때: 있던 기록의 뒤에 붙인다 (머리는 다시 쓰지 않는다)
+            self.f = open(path, "ab")
+            self.first = first
+            return
         self.f = open(path, "wb")
         cfg = planet.cfg
         self.f.write(MAGIC + struct.pack("<iiiiiii", VERSION, cfg.width, cfg.height, every, cfg.year, getattr(cfg, "day", 0), int(round(1000 * getattr(cfg, "night_light", 1.0)))))

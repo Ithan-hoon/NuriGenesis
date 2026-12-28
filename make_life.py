@@ -3,6 +3,9 @@
     python make_life.py --seed 1 --plant-years 10 --years 10
     python make_life.py --config configs/1판.toml          (설정 파일로. 명령줄에 적은 옵션이 파일보다 먼저다)
 
+도는 중에 멈추려면 기록 폴더 (runs/.../seedN)에 stop 이라는 이름의 파일을 둔다. 그 턴까지의 세계와 주민을 저장하고 끝낸다.
+    python make_life.py --continue runs/.../seedN          (멈춘 자리에서 잇는다. 설정은 그 폴더의 config.toml)
+
 식물만 키운 세계는 runs/life/seedN/planet.pkl 에 저장해 두고 다음에 다시 쓴다.
 """
 
@@ -42,8 +45,11 @@ p.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=False, he
 p.add_argument("--world", default="", help="키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다")
 p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)")
 p.add_argument("--config", default="", help="설정 파일 (TOML). 실행·세계·주민의 값을 여기서 읽는다. 없는 값은 코드의 기본값")
+p.add_argument("--continue", dest="cont", default="", metavar="폴더", help="stop 파일로 멈춰 둔 실행을 그 자리에서 잇는다 (기록 폴더 runs/.../seedN). 설정은 그 폴더의 config.toml에서 읽는다")
 conf = {"run": {}, "planet": {}, "life": {}}
 pre, _ = p.parse_known_args()
+if pre.cont and not pre.config:
+    pre.config = str(Path(pre.cont) / "config.toml")
 if pre.config:
     conf = settings.load(pre.config)
     known = {x.dest for x in p._actions}
@@ -55,12 +61,24 @@ a = p.parse_args()
 if a.world:
     a.world = a.world.format(seed=a.seed)  # 설정 파일에는 케이스 번호 자리를 {seed}로 적을 수 있다
 
-out = Path(a.out) / f"seed{a.seed}"
+out = Path(a.cont) if a.cont else Path(a.out) / f"seed{a.seed}"
 out.mkdir(parents=True, exist_ok=True)
+stop_file = out / "stop"  # 이 파일이 생기면 그 턴까지를 저장하고 끝낸다
+stop_file.unlink(missing_ok=True)  # 전에 남은 것이 있으면 치운다
 t0 = time.time()
 saved = Path(a.world) if a.world else out / f"planet_{a.size}_y{a.plant_years}.pkl"
-resumed = None
-if a.resume:
+resumed, pause = None, None
+if a.cont:
+    if a.set or a.resume:
+        raise SystemExit("멈춰 둔 실행을 이을 때는 수치를 바꾸거나 다른 상태를 읽을 수 없다 (--set, --resume)")
+    if not (out / "pause.pkl").exists() or not (out / "state.pkl").exists():
+        raise SystemExit(f"멈춰 둔 실행이 아니다 (pause.pkl과 state.pkl이 있어야 한다): {out}")
+    w, resumed = pickle.loads((out / "state.pkl").read_bytes())
+    pause = pickle.loads((out / "pause.pkl").read_bytes())
+    if getattr(resumed, "genome_width", resumed.genome.shape[1]) != life_mod.N_PARAMS:
+        raise SystemExit("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다. 이어 돌릴 수 없다.")
+    print(f"멈춘 자리에서 이음: {out} (주민을 올린 뒤 {pause['step'] / w.cfg.year:.2f}년, 주민 {len(resumed.genome)}마리)", flush=True)
+elif a.resume:
     w, resumed = pickle.loads(Path(a.resume).read_bytes())
     g, k = resumed.genome, len(resumed.genome)
     if getattr(resumed, "genome_width", g.shape[1]) != life_mod.N_PARAMS:
@@ -108,23 +126,28 @@ for kv in a.set:
 if a.set:
     print("바꾼 수치: " + ", ".join(a.set), flush=True)
     (out / "changed.txt").write_text("\n".join(a.set), encoding="utf-8")
-life = Life(w, lcfg)
-if resumed is not None:
+life = resumed if a.cont else Life(w, lcfg)  # 멈춘 자리에서 이을 때는 저장한 주민과 그 설정을 그대로 쓴다
+if resumed is not None and not a.cont:
     life = resumed
     settings.apply(life.cfg, conf["life"], "주민")  # 이어 돌릴 때도 설정 파일의 값을 덮어쓴다
     for kv in a.set:  # 이어 돌릴 때 바꾼 수치는 저장된 주민의 설정에 덮어쓴다
         k, v = kv.split("=")
         setattr(life.cfg, k, type(getattr(lcfg, k))(float(v)))
-settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=f"이 실행에 쓰인 값 전부 ({out.as_posix()})")  # 기록 옆에 그때의 설정을 남긴다
+if not a.cont:
+    settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=f"이 실행에 쓰인 값 전부 ({out.as_posix()})")  # 기록 옆에 그때의 설정을 남긴다
 rec = None
-if not a.no_record:
+if not a.no_record and not (pause and pause["rec_start"] is None):
     from nuri.planet_replay import PlanetRecorder
 
-    rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
+    if pause:
+        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=pause["rec_start"], append=True, first=pause["rec_first"])
+    else:
+        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
 
-rows, acc = [], Counter()
+rows, acc = (pause["rows"], pause["acc"]) if pause else ([], Counter())
 half = year // 2
-died_out = False
+died_out = pause["died_out"] if pause else False
+stopped, stop_at = False, 0
 gw = None
 life.gpu = None
 if a.gpu:
@@ -139,7 +162,10 @@ if a.gpu:
 
         rec.painter = Painter(w, gw.dev)
     print(f"그래픽카드로 계산: {gw.dev}", flush=True)
-for step in range(1, a.years * year + 1):
+for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
+    if stop_file.exists():
+        stopped, stop_at = True, step - 1
+        break
     if gw is not None:
         gw.run(1)  # 주민이 건드린 세계를 올리고, 한 스텝 돌리고, 내린다
         if step % 200 == 0:
@@ -277,12 +303,18 @@ img[life.y, life.x] = (255, 40, 200)
 pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
 life.gpu = None  # 그래픽카드의 것은 저장하지 않는다
 (out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
+if stopped:  # 반 해 통계의 모으던 것과 기록의 자리까지 같이 남긴다. 이 파일이 있으면 "멈춰 둔 실행"이다
+    (out / "pause.pkl").write_bytes(pickle.dumps({"step": stop_at, "rows": rows, "acc": acc, "died_out": died_out, "rec_start": rec.start if rec else None, "rec_first": rec.first if rec else True}))
+    stop_file.unlink(missing_ok=True)
+    print(f"멈춤: 주민을 올린 뒤 {stop_at / year:.2f}년 ({stop_at}턴). 이으려면: python make_life.py --continue {out.as_posix()}", flush=True)
+else:
+    (out / "pause.pkl").unlink(missing_ok=True)
 if life.seed_off_step >= 0:
     print(f"창세 보충이 꺼진 때: 주민을 올린 뒤 {life.seed_off_step / year:.2f}년")
 cap_step = getattr(life, "seed_cap_step", -1)
 if cap_step >= 0:
     print(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년")
-result = {"outcome": "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(sum(r.get("spawned", 0) for r in rows))}
+result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(sum(r.get("spawned", 0) for r in rows))}
 (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)")
 (out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
