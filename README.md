@@ -19,7 +19,7 @@
 | `nuri/picture.py` | 세계를 그림(PNG)으로 저장 |
 | `make_world.py` | 세계와 식물만 돌리기 |
 | `make_life.py` | 세계에 주민을 올려 돌리기 |
-| `unity/WorldViewer.cs` | 기록을 재생하는 Unity 뷰어 (주민 한 마리씩 따라가기) |
+| `NuriViewer/Assets/Scripts/WorldViewer.cs` | 기록을 재생하는 Unity 뷰어 (주민 한 마리씩 따라가기, 분포, 걸러 보기) |
 | `NuriViewer/` | 뷰어가 들어 있는 Unity 프로젝트 |
 | `nuri/core.py`, `experiments/` | 첫 판의 작은 세계와 그때의 실험들 (그때의 실행기와 재생 파일, 옛 주민 뷰어는 2026-12-28에 뺐다) |
 | `NURI_DESIGN.md` | 설계와 결정 기록 |
