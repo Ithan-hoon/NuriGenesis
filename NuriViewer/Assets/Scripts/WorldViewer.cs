@@ -192,9 +192,9 @@ public class WorldViewer : MonoBehaviour
             fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var head = new byte[FileHead];
             ReadFully(head, FileHead);
-            if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception("세계 기록 파일(.nurw)이 아니다");
+            if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception(T("세계 기록 파일(.nurw)이 아니다", "Not a world recording (.nurw)"));
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 22) throw new Exception("모르는 형식 버전: " + version);
+            if (version < 2 || version > 22) throw new Exception(T("모르는 형식 버전: ", "Unknown format version: ") + version);
             nIn = version >= 16 ? 229 : version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 22 ? 9 : version >= 17 ? 8 : version >= 8 ? 7 : version >= 7 ? 12 : 11;
             nHid = version >= 15 ? 32 : 16;
@@ -269,7 +269,7 @@ public class WorldViewer : MonoBehaviour
         while (got < n)
         {
             int r = fs.Read(dst, got, n - got);
-            if (r <= 0) throw new Exception("파일이 중간에 끊겼다");
+            if (r <= 0) throw new Exception(T("파일이 중간에 끊겼다", "The file ends in the middle"));
             got += r;
         }
     }
@@ -280,7 +280,7 @@ public class WorldViewer : MonoBehaviour
         var lenBytes = new byte[4];
         ReadFully(lenBytes, 4);
         int n = BitConverter.ToInt32(lenBytes, 0);
-        if (n <= 0 || n > planeSize * 2) throw new Exception("그림 길이가 이상하다");
+        if (n <= 0 || n > planeSize * 2) throw new Exception(T("그림 길이가 이상하다", "Bad image length"));
         if (packed.Length < n) packed = new byte[n];
         ReadFully(packed, n);
         using (var ms = new MemoryStream(packed, 0, n))
@@ -290,7 +290,7 @@ public class WorldViewer : MonoBehaviour
             while (got < planeSize)
             {
                 int r = z.Read(buf, got, planeSize - got);
-                if (r <= 0) throw new Exception("그림을 풀다가 끊겼다");
+                if (r <= 0) throw new Exception(T("그림을 풀다가 끊겼다", "The image data ends early"));
                 got += r;
             }
         }
@@ -307,7 +307,7 @@ public class WorldViewer : MonoBehaviour
         var four = new byte[4];
         ReadFully(four, 4);
         int n = BitConverter.ToInt32(four, 0);
-        if (n < 0 || n > 2000000) throw new Exception("주민 수가 이상하다");
+        if (n < 0 || n > 2000000) throw new Exception(T("주민 수가 이상하다", "Bad resident count"));
         c.Resize(n);
         int bytes = n * creatureSize;
         if (raw.Length < bytes) raw = new byte[Mathf.Max(bytes, raw.Length * 2)];
@@ -955,7 +955,7 @@ public class WorldViewer : MonoBehaviour
         float x0 = 8f, y0 = side - 300f;
         Fill(new Rect(x0, y0, 410f, 292f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), "이 주민이 움직이기 전에 본 것  (흰 점 = 자기 자리, 위 = 북)");
+        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), T("이 주민이 움직이기 전에 본 것  (흰 점 = 자기 자리, 위 = 북)", "What it saw before moving  (white dot = itself, up = north)"));
 
         var dark = new Color(0.16f, 0.16f, 0.17f);
         string[] names = { T("식물", "Plants"), T("다른 주민", "Others"), T("높낮이", "Height"), T("물", "Water") };
@@ -982,7 +982,7 @@ public class WorldViewer : MonoBehaviour
 
         // 자기 몸
         float by = y0 + 142f;
-        string[] me = { "에너지", "몸 크기", "물기", "살집" };   // 살집: 가득 = 뼈대만큼 참, 빈 것 = 죽는 선
+        string[] me = { T("에너지", "Energy"), T("몸 크기", "Size"), T("물기", "Water"), T("살집", "Fat") };   // 살집: 가득 = 뼈대만큼 참, 빈 것 = 죽는 선
         int meCount = nIn - 99;
         float meStep = 396f / meCount;
         for (int k = 0; k < meCount; k++)
@@ -998,7 +998,7 @@ public class WorldViewer : MonoBehaviour
         // 가운데 층 16개
         float hy = y0 + 170f;
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 10f, hy, 80f, 22f), "가운데 층");
+        GUI.Label(new Rect(x0 + 10f, hy, 80f, 22f), T("가운데 층", "Neural net"));
         for (int k = 0; k < 16; k++)
         {
             float v = (sbyte)now.mind[b + nIn + k] / 127f;
@@ -1010,7 +1010,7 @@ public class WorldViewer : MonoBehaviour
         float ay = y0 + 200f;
         int chosen = now.action[i];
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 10f, ay, 80f, 22f), "걷기");
+        GUI.Label(new Rect(x0 + 10f, ay, 80f, 22f), T("걷기", "Walk"));
         int[] dx = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy = { -1, -1, 0, 1, 1, 1, 0, -1 };
         float walk = 0f;
         for (int a = 0; a < 8; a++)
@@ -1023,7 +1023,7 @@ public class WorldViewer : MonoBehaviour
         }
         GUI.color = Color.white;
         GUI.Label(new Rect(x0 + 10f, ay + 24f, 50f, 22f), string.Format("{0:0}%", walk * 100f));
-        string[] rest = { "입에 넣기", "쉬기", "번식", "물기" };
+        string[] rest = { T("입에 넣기", "Mouth"), T("쉬기", "Rest"), T("번식", "Breed"), T("물기", "Bite") };
         for (int k = 0; k < nAct - 8; k++)
         {
             float p = now.mind[b + nIn + 24 + k] / 255f;
