@@ -1,0 +1,143 @@
+"""설정 파일 (TOML). 판 하나에 파일 하나.
+
+맨 위 묶음은 넷이다.
+
+    "실행"   make_life.py의 옵션 (케이스, 세계의 크기, 주민 수, 햇수 ...)
+    "세계"   nuri/planet.py의 PlanetConfig
+    "주민"   nuri/life.py의 LifeConfig
+    "유전자" 이것도 LifeConfig. 유전자마다 딸린 숫자를 따로 모은 것
+
+그 아래 묶음의 이름 ("먹기", "변이" ...)은 사람이 보기 좋게 나눈 것일 뿐이라 읽을 때는 보지 않는다.
+파일에 없는 값은 코드의 기본값을 쓴다. 모르는 이름이 있으면 멈춘다.
+"""
+
+import dataclasses
+import inspect
+import json
+import re
+import tomllib
+from pathlib import Path
+
+TOPS = {"실행": "run", "세계": "planet", "주민": "life", "유전자": "life"}
+CATALOG = Path(__file__).resolve().parent.parent / "docs" / "설정_목록.md"
+
+# 실행 묶음이 정하는 것. 세계와 주민 쪽에 같은 값을 또 적지 않는다.
+RUN_OWNS = {"planet": ("seed", "width", "height", "island"), "life": ("seed", "init_pop", "min_pop", "body_mode")}
+# 실행 묶음에 적지 않는 것 (어디에 쓰고 어디서 잇는지는 그때그때 다르다)
+RUN_SKIP = ("config", "set", "out", "resume", "plant_energy")
+
+
+def load(path) -> dict:
+    """설정 파일을 읽어 {"run": {...}, "planet": {...}, "life": {...}}로 돌려준다."""
+    data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    got = {"run": {}, "planet": {}, "life": {}}
+
+    def walk(node, kind, where):
+        for k, v in node.items():
+            if isinstance(v, dict):
+                walk(v, kind, f"{where}.{k}")
+            elif k in got[kind]:
+                raise SystemExit(f"설정 파일에 같은 이름이 두 번 있다: {k} ({where})")
+            else:
+                got[kind][k] = v
+
+    for top, node in data.items():
+        if top not in TOPS or not isinstance(node, dict):
+            raise SystemExit(f"설정 파일의 맨 위 묶음은 {', '.join(TOPS)} 가운데 하나여야 한다: {top}")
+        walk(node, TOPS[top], top)
+    return got
+
+
+def apply(cfg, values: dict, what: str) -> None:
+    """읽은 값을 설정에 덮어쓴다. 그런 이름이 없으면 멈춘다."""
+    for k, v in values.items():
+        if not hasattr(cfg, k):
+            raise SystemExit(f"그런 {what} 설정은 없다: {k}")
+        old = getattr(cfg, k)
+        if isinstance(old, tuple):
+            v = tuple(float(x) for x in v)
+        elif isinstance(old, bool):
+            v = bool(v)
+        elif isinstance(old, int):
+            v = int(v)
+        elif isinstance(old, float):
+            v = float(v)
+        setattr(cfg, k, v)
+
+
+def differences(cfg, values: dict) -> list:
+    """이미 만들어 둔 세계를 가져다 쓸 때: 파일의 값과 다른 것을 알려 준다 (덮어쓰지 않는다)."""
+    out = []
+    for k, v in values.items():
+        if hasattr(cfg, k):
+            old = getattr(cfg, k)
+            same = tuple(old) == tuple(v) if isinstance(old, tuple) else float(old) == float(v)
+            if not same:
+                out.append(f"{k}: 파일 {v}, 세계 {old}")
+    return out
+
+
+def _catalog() -> dict:
+    """docs/설정_목록.md에서 분류와 뜻을 읽는다: {(종류, 이름): (맨 위 묶음, 묶음, 뜻)}"""
+    found = {}
+    if not CATALOG.exists():
+        return found
+    top, group = "", ""
+    for line in CATALOG.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            top = line[3:].strip()
+        elif line.startswith("### "):
+            group = line[4:].strip()
+        elif line.startswith("| `") and top in TOPS:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            name = cells[0].strip("`")
+            found.setdefault((TOPS[top], name), (top, group, cells[2] if len(cells) > 2 else ""))
+    return found
+
+
+def _source_notes(cls) -> dict:
+    """코드에서 설정 옆에 적어 둔 주석"""
+    notes = {}
+    for line in inspect.getsource(cls).splitlines():
+        m = re.match(r"\s+(\w+)\s*:[^#]*#\s*(.+)$", line)
+        if m:
+            notes[m.group(1)] = m.group(2).strip()
+    return notes
+
+
+def _value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (tuple, list)):
+        return "[" + ", ".join(_value(x) for x in v) + "]"
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    return repr(v)
+
+
+def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
+    """지금의 설정을 전부 파일로 적는다. 분류와 뜻은 docs/설정_목록.md에서, 거기 없으면 코드의 주석에서 가져온다."""
+    cat = _catalog()
+    lines = ["# 누리 설정 파일" + (f": {title}" if title else ""), "# 이름 위의 줄이 그 값의 뜻이다. 지운 값은 코드의 기본값으로 돈다.", "# 쓰는 법: python make_life.py --config 이_파일", ""]
+    lines.append('["실행"]')
+    for k, v in run.items():
+        if k not in RUN_SKIP and v is not None:
+            lines.append(f"{k} = {_value(v)}")
+    lines.append("")
+    rank = {key: i for i, key in enumerate(cat)}  # 문서에 적힌 차례대로 적는다
+    groups = {}
+    for kind, cfg in (("planet", pcfg), ("life", lcfg)):
+        notes = _source_notes(type(cfg))
+        for f in dataclasses.fields(cfg):
+            if f.name in RUN_OWNS[kind]:
+                continue
+            top, group, meaning = cat.get((kind, f.name), ("세계" if kind == "planet" else "주민", "그 밖", notes.get(f.name, "")))
+            groups.setdefault((top, group), []).append((rank.get((kind, f.name), len(rank)), f.name, meaning or notes.get(f.name, ""), getattr(cfg, f.name)))
+    for (top, group), items in sorted(groups.items(), key=lambda g: min(x[0] for x in g[1])):
+        lines.append(f'["{top}"."{group}"]')
+        for _, name, meaning, v in sorted(items):
+            if meaning:
+                lines.append(f"# {meaning}")
+            lines.append(f"{name} = {_value(v)}")
+        lines.append("")
+    Path(path).write_text("\n".join(lines), encoding="utf-8")

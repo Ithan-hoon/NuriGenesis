@@ -1,6 +1,7 @@
 """세계에 식물을 키운 뒤 주민을 올려서 돌린다.
 
     python make_life.py --seed 1 --plant-years 10 --years 10
+    python make_life.py --config configs/1판.toml          (설정 파일로. 명령줄에 적은 옵션이 파일보다 먼저다)
 
 식물만 키운 세계는 runs/life/seedN/planet.pkl 에 저장해 두고 다음에 다시 쓴다.
 """
@@ -16,6 +17,7 @@ import numpy as np
 
 from nuri import picture as pic
 from nuri import life as life_mod
+from nuri import settings
 from nuri.life import FLESH, G_BABY, G_SIZE, G_SPEED, G_SWIM, Life, LifeConfig
 from nuri.planet import Planet, PlanetConfig
 
@@ -34,12 +36,24 @@ p.add_argument("--out", default="runs/life")
 p.add_argument("--island", type=float, default=0.0, help="섬의 반지름 (세계 너비에 대한 비율, 0이면 없음)")
 p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 섬으로 옮기는 해")
 p.add_argument("--settlers", type=int, default=150)
-p.add_argument("--plant-energy", type=float, default=300.0, help="식물 1을 먹으면 얻는 에너지")
+p.add_argument("--plant-energy", type=float, default=None, help="식물 1을 먹으면 얻는 에너지 (안 적으면 설정 파일이나 코드의 기본값)")
 p.add_argument("--no-seed", action="store_true", help="창세 보충을 끈다 (처음 놓은 주민만으로 간다)")
-p.add_argument("--gpu", action="store_true", help="세계와 주민의 눈·코를 그래픽카드로 계산한다 (규칙은 같다. nuri/planet_gpu.py, nuri/life_gpu.py)")
+p.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=False, help="세계와 주민의 눈·코를 그래픽카드로 계산한다 (규칙은 같다. nuri/planet_gpu.py, nuri/life_gpu.py)")
 p.add_argument("--world", default="", help="키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다")
 p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)")
+p.add_argument("--config", default="", help="설정 파일 (TOML). 실행·세계·주민의 값을 여기서 읽는다. 없는 값은 코드의 기본값")
+conf = {"run": {}, "planet": {}, "life": {}}
+pre, _ = p.parse_known_args()
+if pre.config:
+    conf = settings.load(pre.config)
+    known = {x.dest for x in p._actions}
+    for k in conf["run"]:
+        if k not in known:
+            raise SystemExit(f"그런 실행 설정은 없다: {k}")
+    p.set_defaults(**conf["run"])  # 명령줄에 적은 것이 파일보다 먼저다
 a = p.parse_args()
+if a.world:
+    a.world = a.world.format(seed=a.seed)  # 설정 파일에는 케이스 번호 자리를 {seed}로 적을 수 있다
 
 out = Path(a.out) / f"seed{a.seed}"
 out.mkdir(parents=True, exist_ok=True)
@@ -59,7 +73,9 @@ elif saved.exists():
     w = pickle.loads(saved.read_bytes())
     print(f"저장해 둔 세계를 읽음: {saved}", flush=True)
 else:
-    w = Planet(PlanetConfig(seed=a.seed, width=a.size, height=a.size, island=a.island))
+    pcfg = PlanetConfig(seed=a.seed, width=a.size, height=a.size, island=a.island)
+    settings.apply(pcfg, conf["planet"], "세계")
+    w = Planet(pcfg)
     year = w.cfg.year
     for _ in range(year):
         w.step()
@@ -68,6 +84,9 @@ else:
         w.step()
     saved.write_bytes(pickle.dumps(w))
     print(f"식물만 {a.plant_years}년 키움 ({time.time() - t0:.0f}초) → {saved}", flush=True)
+diff = settings.differences(w.cfg, conf["planet"])
+if diff:
+    print("주의: 가져다 쓴 세계는 설정 파일과 다른 값으로 만들어졌다 (세계의 값을 그대로 쓴다): " + "; ".join(diff), flush=True)
 year = w.cfg.year
 land = w.land
 island = getattr(w, "island", np.zeros_like(land))
@@ -77,7 +96,10 @@ print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean(
 
 sh = w.shallow
 print(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", flush=True)
-lcfg = LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body, plant_energy=a.plant_energy)
+lcfg = LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body)
+settings.apply(lcfg, conf["life"], "주민")
+if a.plant_energy is not None:
+    lcfg.plant_energy = a.plant_energy
 for kv in a.set:
     k, v = kv.split("=")
     if not hasattr(lcfg, k):
@@ -89,9 +111,11 @@ if a.set:
 life = Life(w, lcfg)
 if resumed is not None:
     life = resumed
+    settings.apply(life.cfg, conf["life"], "주민")  # 이어 돌릴 때도 설정 파일의 값을 덮어쓴다
     for kv in a.set:  # 이어 돌릴 때 바꾼 수치는 저장된 주민의 설정에 덮어쓴다
         k, v = kv.split("=")
         setattr(life.cfg, k, type(getattr(lcfg, k))(float(v)))
+settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=f"이 실행에 쓰인 값 전부 ({out.as_posix()})")  # 기록 옆에 그때의 설정을 남긴다
 rec = None
 if not a.no_record:
     from nuri.planet_replay import PlanetRecorder
