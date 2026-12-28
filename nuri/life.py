@@ -251,9 +251,9 @@ class LifeConfig:
     init_weight_sigma: float = 1.0
     mut_sigma: float = 0.05
     # 드물게 바뀌는 변이 (2026-12-27): 새끼는 대부분 부모 그대로이고, 가끔 몇 군데만 바뀐다. 0이면 옛 방식 (전부 매번 흔들림)
-    mut_rate_brain: float = 0.001  # 뇌의 숫자 하나가 바뀔 확률 (8천 개 가운데 여덟 개쯤)
-    mut_brain: float = 1.0  # 바뀔 때의 크기 (뇌를 처음 만들 때의 크기와 같다)
-    mut_rate_body: float = 0.05  # 몸의 유전자 하나가 바뀔 확률. 바뀔 때의 크기는 전과 같다 (mut_*)
+    mut_rate_brain: float = 0.03  # 뇌의 숫자 하나가 바뀔 확률 (8천 개 가운데 240개쯤)
+    mut_brain: float = 0.22  # 바뀔 때의 크기 (뇌를 처음 만들 때의 크기는 1)
+    mut_rate_body: float = 0.22  # 몸의 유전자 하나가 바뀔 확률. 바뀔 때의 크기는 전과 같다 (mut_*)
     # ---- 유전자마다: 처음 값 (first_), 처음 값이 흩어진 너비 (spread_, 0이면 모두 같은 값), 진화하는가 (evolve_, False면 새끼가 어미의 값을 그대로 받는다) (2026-12-28)
     first_size: float = 1.0  # 창세 주민의 다 자란 크기 (전에는 코드에 박혀 있었다)
     first_baby: float = 1.0 / 3.0  # 창세 주민의 태어날 때 크기 (전에는 코드에 박혀 있었다)
