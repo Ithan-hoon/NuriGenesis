@@ -4,6 +4,7 @@
     python make_life.py --config configs/1판.toml          (설정 파일로. 명령줄에 적은 옵션이 파일보다 먼저다)
 
 도는 중에 멈추려면 기록 폴더 (runs/.../seedN)에 stop 이라는 이름의 파일을 둔다. 그 턴까지의 세계와 주민을 저장하고 끝낸다.
+반 해마다도 저장한다 (pause.pkl). 강제로 꺼졌으면 마지막으로 저장한 자리에서 이을 수 있다.
     python make_life.py --continue runs/.../seedN          (멈춘 자리에서 잇는다. 설정은 그 폴더의 config.toml)
 
 식물만 키운 세계는 runs/life/seedN/planet.pkl 에 저장해 두고 다음에 다시 쓴다.
@@ -11,6 +12,7 @@
 
 import argparse
 import json
+import os
 import pickle
 import time
 from collections import Counter
@@ -71,10 +73,10 @@ resumed, pause = None, None
 if a.cont:
     if a.set or a.resume:
         raise SystemExit("멈춰 둔 실행을 이을 때는 수치를 바꾸거나 다른 상태를 읽을 수 없다 (--set, --resume)")
-    if not (out / "pause.pkl").exists() or not (out / "state.pkl").exists():
-        raise SystemExit(f"멈춰 둔 실행이 아니다 (pause.pkl과 state.pkl이 있어야 한다): {out}")
-    w, resumed = pickle.loads((out / "state.pkl").read_bytes())
+    if not (out / "pause.pkl").exists():
+        raise SystemExit(f"이을 것이 없다 (pause.pkl이 없다. 끝까지 돈 실행이거나 첫 반 해도 못 채운 실행이다): {out}")
     pause = pickle.loads((out / "pause.pkl").read_bytes())
+    w, resumed = pause.pop("world"), pause.pop("life")
     if getattr(resumed, "genome_width", resumed.genome.shape[1]) != life_mod.N_PARAMS:
         raise SystemExit("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다. 이어 돌릴 수 없다.")
     print(f"멈춘 자리에서 이음: {out} (주민을 올린 뒤 {pause['step'] / w.cfg.year:.2f}년, 주민 {len(resumed.genome)}마리)", flush=True)
@@ -140,7 +142,7 @@ if not a.no_record and not (pause and pause["rec_start"] is None):
     from nuri.planet_replay import PlanetRecorder
 
     if pause:
-        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=pause["rec_start"], append=True, first=pause["rec_first"])
+        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=pause["rec_start"], append=True, first=pause["rec_first"], offset=pause["rec_offset"])
     else:
         rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
 
@@ -148,6 +150,26 @@ rows, acc = (pause["rows"], pause["acc"]) if pause else ([], Counter())
 half = year // 2
 died_out = pause["died_out"] if pause else False
 stopped, stop_at = False, 0
+
+
+def save_point(done: int) -> None:
+    """여기까지를 pause.pkl에 남긴다 (세계, 주민, 반 해 통계의 모으던 것, 기록의 자리). 이 파일이 있으면 이을 수 있는 실행이다."""
+    gpu, life.gpu = life.gpu, None  # 그래픽카드의 것은 저장하지 않는다
+    offset = None
+    if rec:
+        rec.f.flush()
+        os.fsync(rec.f.fileno())
+        offset = rec.f.tell()
+    info = {"world": w, "life": life, "step": done, "rows": rows, "acc": acc, "died_out": died_out, "rec_start": rec.start if rec else None, "rec_first": rec.first if rec else True, "rec_offset": offset}
+    tmp = out / "pause.pkl.tmp"
+    with open(tmp, "wb") as f:  # 다 쓴 다음에 이름을 바꾼다. 쓰는 중에 꺼져도 앞의 것이 남는다
+        f.write(pickle.dumps(info))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, out / "pause.pkl")
+    life.gpu = gpu
+
+
 gw = None
 life.gpu = None
 if a.gpu:
@@ -165,6 +187,7 @@ if a.gpu:
 for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
     if stop_file.exists():
         stopped, stop_at = True, step - 1
+        save_point(stop_at)
         break
     if gw is not None:
         gw.run(1)  # 주민이 건드린 세계를 올리고, 한 스텝 돌리고, 내린다
@@ -295,6 +318,7 @@ for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
         acc.clear()
         if died_out:
             break  # 주민이 없는 세계를 끝까지 돌리지 않는다
+        save_point(step)  # 반 해마다 저장해 둔다 (강제로 꺼졌을 때 여기서 잇는다)
 if rec:
     rec.close()
 
@@ -303,8 +327,7 @@ img[life.y, life.x] = (255, 40, 200)
 pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
 life.gpu = None  # 그래픽카드의 것은 저장하지 않는다
 (out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
-if stopped:  # 반 해 통계의 모으던 것과 기록의 자리까지 같이 남긴다. 이 파일이 있으면 "멈춰 둔 실행"이다
-    (out / "pause.pkl").write_bytes(pickle.dumps({"step": stop_at, "rows": rows, "acc": acc, "died_out": died_out, "rec_start": rec.start if rec else None, "rec_first": rec.first if rec else True}))
+if stopped:
     stop_file.unlink(missing_ok=True)
     print(f"멈춤: 주민을 올린 뒤 {stop_at / year:.2f}년 ({stop_at}턴). 이으려면: python make_life.py --continue {out.as_posix()}", flush=True)
 else:
