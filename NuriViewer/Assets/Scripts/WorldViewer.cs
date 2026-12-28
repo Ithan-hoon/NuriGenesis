@@ -3,7 +3,8 @@
 // 형식은 nuri/planet_replay.py 참고. 시뮬레이션은 여기서 돌지 않는다.
 // 코어가 도는 중에도 파일을 뒤따라 읽는다.
 //
-// 조작: 스페이스 = 재생·정지 / ← → = 한 프레임씩 / 휠 = 확대·축소 / 드래그 = 이동
+// 화면: 위 띠 (때, 주민 수, 기록·설명) / 가운데 자세한 지도 / 아래 띠 (미니맵, 고른 주민, 버튼)
+// 조작: 스페이스 = 재생·정지 / ← → = 한 프레임씩 / 휠 = 확대·축소 / 드래그 = 이동 / 미니맵 누르기 = 그 자리로
 //       주민 클릭 = 따라가기 (빈 곳 클릭 = 놓기) / 1 = 모습, 2 = 기온, 3 = 식물 종류, 4 = 지형
 //       Tab = 옛 주민 뷰어(NuriViewer)와 바꾸기
 //
@@ -65,7 +66,7 @@ public class WorldViewer : MonoBehaviour
     string path;
     string runsRoot;
     readonly List<string> runs = new List<string>();   // runs 폴더에서 찾은 기록들
-    Vector2 runsScroll, panelScroll;
+    Vector2 runsScroll;
     string error = "";
     FileStream fs;
     int version, width, height, every, year, frameHead, day;
@@ -98,7 +99,7 @@ public class WorldViewer : MonoBehaviour
     int selectedId = -1;
     Vector2 pressAt;
 
-    float zoom = 1f;         // 1 = 세계 전체
+    float zoom = 4f;         // 1 = 세계가 자세한 지도를 꼭 채움. 처음에는 가까이에서 본다.
     Vector2 center = new Vector2(0.5f, 0.5f);   // 화면 가운데가 보는 곳 (0~1, y는 아래가 0)
 
     static readonly string[] ActionNames =
@@ -400,14 +401,13 @@ public class WorldViewer : MonoBehaviour
     }
 
     // 칸 → 메인 화면 안의 자리 (픽셀)
-    Vector2 ToScreen(Vector2 cell, float side)
+    Vector2 ToScreen(Vector2 cell)
     {
-        float span = 1f / zoom;
         float u = (cell.x + 0.5f) / width;
         float v = 1f - (cell.y + 0.5f) / height;
         float du = Mathf.Repeat(u - center.x + 0.5f, 1f) - 0.5f;
         float dv = Mathf.Repeat(v - center.y + 0.5f, 1f) - 0.5f;
-        return new Vector2((du / span + 0.5f) * side, (0.5f - dv / span) * side);
+        return new Vector2(mainW / 2f + du * cellPx * width, mainH / 2f - dv * cellPx * height);
     }
 
     static Color EnergyColor(byte e)
@@ -416,9 +416,8 @@ public class WorldViewer : MonoBehaviour
         return Color.Lerp(new Color(0.55f, 0.05f, 0.15f), new Color(1f, 0.55f, 0.95f), k);
     }
 
-    void DrawCreatures(float side, float frac)
+    void DrawCreatures(float frac)
     {
-        float cellPx = side * zoom / width;
         if (version >= 8 && now.index.TryGetValue(selectedId, out int si))
         {
             // 따라가는 주민의 눈이 보는 칸 (노란 네모)
@@ -428,7 +427,7 @@ public class WorldViewer : MonoBehaviour
                 {
                     int bin = EyeBin(now.face[si], now.fov[si], ox, oy);
                     if (bin < 0) continue;
-                    Vector2 q = ToScreen(new Vector2(c0.x + ox, c0.y + oy), side);
+                    Vector2 q = ToScreen(new Vector2(c0.x + ox, c0.y + oy));
                     float s = Mathf.Max(2f, cellPx);
                     // 자리가 바뀌는 곳이 보이도록 번갈아 조금 다르게 칠한다
                     GUI.color = new Color(1f, 0.95f, 0.2f, (bin / 5 + bin % 5) % 2 == 0 ? 0.3f : 0.18f);
@@ -437,8 +436,8 @@ public class WorldViewer : MonoBehaviour
         }
         for (int i = 0; i < now.n; i++)
         {
-            Vector2 p = ToScreen(Where(i, frac), side);
-            if (p.x < -20f || p.y < -20f || p.x > side + 20f || p.y > side + 20f) continue;
+            Vector2 p = ToScreen(Where(i, frac));
+            if (p.x < -20f || p.y < -20f || p.x > mainW + 20f || p.y > mainH + 20f) continue;
             float size = Mathf.Max(3f, cellPx * (0.35f + 0.65f * Mathf.Sqrt(Mathf.Clamp(now.body[i], 0f, 4f))));
             var r = new Rect(p.x - size / 2f, p.y - size / 2f, size, size);
             bool sel = now.id[i] == selectedId;
@@ -755,17 +754,90 @@ public class WorldViewer : MonoBehaviour
         GUI.color = Color.white;
     }
 
-    void SelectAt(Vector2 local, float side, float frac)
+    void SelectAt(Vector2 local, float frac)
     {
-        float cellPx = side * zoom / width;
         float best = Mathf.Max(10f, cellPx);
         int pick = -1;
         for (int i = 0; i < now.n; i++)
         {
-            float d = Vector2.Distance(ToScreen(Where(i, frac), side), local);
+            float d = Vector2.Distance(ToScreen(Where(i, frac)), local);
             if (d < best) { best = d; pick = now.id[i]; }
         }
         selectedId = pick;
+    }
+
+    // ---- 배치 (뷰어 2판): 위 띠, 가운데 자세한 지도, 아래 띠 (미니맵 / 고른 주민 / 버튼)
+    bool showHelp = false, showRuns = false, showBrain = true;
+    float mainW = 64f, mainH = 64f, cellPx = 1f;   // 자세한 지도의 크기와 한 칸의 픽셀 수
+    Vector2 infoScroll;
+    readonly List<string> info = new List<string>();
+
+    void Add(string s) { foreach (var line in s.Split('\n')) info.Add(line); }
+
+    void Outline(Rect r, Color c, float t)
+    {
+        Fill(new Rect(r.x, r.y, r.width, t), c);
+        Fill(new Rect(r.x, r.yMax - t, r.width, t), c);
+        Fill(new Rect(r.x, r.y, t, r.height), c);
+        Fill(new Rect(r.xMax - t, r.y, t, r.height), c);
+        GUI.color = Color.white;
+    }
+
+    // 고른 주민에 대해 적을 줄들을 모은다 (아래 띠 가운데 칸에 여러 줄로 나눠 그린다)
+    void CollectInfo(int selIndex)
+    {
+        info.Clear();
+        int a = now.action[selIndex];
+        string act = a == 255 ? "방금 태어남" : version >= 8 ? (a < ActionNames8.Length ? ActionNames8[a] : "?") : (a < ActionNames.Length ? ActionNames[a] : "?");
+        Add("세대 " + now.gen[selIndex] + "   방금 한 것: " + act);
+        if (version < 5) Add("이 기록에는 뇌 정보가 없다 (v5부터)");
+        Add(string.Format("몸 크기 {0:0.00}   에너지 {1:0}%", now.body[selIndex], now.energy[selIndex] / 255f * 100f));
+        if (version < 4) return;
+        Add(string.Format("몸의 물기 {0:0}%   헤엄 능력 {1:0}%", now.wet[selIndex] / 255f * 100f, now.swim[selIndex] / 255f * 100f));
+        if (now.speed[selIndex] > 0)
+        {
+            float sp = now.speed[selIndex] / 255f * 3f;
+            float stride = Mathf.Min(1f, sp * Mathf.Pow(Mathf.Max(now.body[selIndex], 0.0001f), 1f / 3f));
+            Add(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
+        }
+        if (version >= 8) Add(string.Format("시야각 {0:0}도  (볼 수 있는 거리 {1:0.0}칸)", now.fov[selIndex] / 255f * 360f, Mathf.Sqrt(50f / Mathf.Max(now.fov[selIndex] / 255f * 2f * Mathf.PI, 0.01f))));
+        if (version >= 9) Add(string.Format("후각 {0:0.00}   지금 냄새의 세기 {1:0.00}\n몸에서 나는 살 냄새 {2:0}%", now.nose[selIndex] / 255f * 3f, now.scent[selIndex] / 255f * 3f, now.meat[selIndex] / 255f * 100f));
+        if (version >= 10)
+        {
+            float fl = (sbyte)now.feel[selIndex] / 127f;
+            Add(string.Format("털의 두께 {0:0.00}   지금: {1}", now.fur[selIndex] / 255f * 2f, fl < -0.02f ? string.Format("춥다 (편한 기온보다 {0:0}도 낮다)", -fl * 10f) : fl > 0.02f ? string.Format("덥다 (편한 기온보다 {0:0}도 높다)", fl * 10f) : "편하다"));
+        }
+        if (version >= 11)
+        {
+            int s3 = selIndex * 3, mb = selIndex * MindSize;
+            float dt = now.diet[selIndex] / 255f;
+            Add(string.Format("식성 {0:0.00}  ({1})   풀에서 {2:0}%, 살에서 {3:0}% 건진다", dt, dt < 0.25f ? "풀 쪽" : dt > 0.75f ? "고기 쪽" : "가운데", Mathf.Exp(-(dt / 0.6f) * (dt / 0.6f)) * 100f, Mathf.Exp(-((1f - dt) / 0.6f) * ((1f - dt) / 0.6f)) * 100f));
+            Add(string.Format("몸에 든 독 (내성)\n살을 깎는 독 {0:0}% ({3:0.00})\n굼뜨게 하는 독 {1:0}% ({4:0.00})\n말리는 독 {2:0}% ({5:0.00})", now.tox[s3] / 2.55f, now.tox[s3 + 1] / 2.55f, now.tox[s3 + 2] / 2.55f, now.tol[s3] / 255f, now.tol[s3 + 1] / 255f, now.tol[s3 + 2] / 255f));
+            float fc = (sbyte)now.mind[mb + 139] / 127f, fr = (sbyte)now.mind[mb + 140] / 127f;
+            if (version >= 22) { string[] hk = { "없음", "풀", "산 주민의 살", "주검" }; int kd = Mathf.Min((int)now.holdKind[selIndex], 3); Add(string.Format("입에 든 것: {0}{1}   삼킴: {2}", hk[kd], kd > 0 ? string.Format(" (한 입의 {0:0}%)", now.hold[selIndex] / 2.55f) : "", now.swallow[selIndex] > 0 ? "고름" : "안 고름")); }
+            if (version >= 21) { float gr = now.grown[selIndex] / 255f; float wk = now.weak[selIndex] / 255f; Add(string.Format("자란 정도: {0:0}%  (낳으려면 {1:0}%)   {2}", 100f * gr, 100f * reproGrown, gr < reproGrown ? "덜 자라서 못 낳는 몸" : wk > 0f ? string.Format("낳고 아직 약함 ({0:0}% 남음)", 100f * wk) : "낳을 수 있는 몸")); }
+            if (version >= 20) { float ab = now.absorb[selIndex] / 255f; Add(string.Format("흡수: {0:0.00}   걸음 {1:0}%   {2}", ab, 100f * (1f - ab), ab > 0.67f ? "식물에 가까움" : ab < 0.2f ? "동물" : "어중간")); }
+            if (version >= 19) { float ng = now.night[selIndex] / 255f; float dd = (DayLight() - nightLight) / Mathf.Max(1e-6f, 1f - nightLight); Add(string.Format("눈: {0} ({1:0.00})   지금 보이는 정도 {2:0}%", ng < 0.33f ? "낮눈" : ng > 0.67f ? "밤눈" : "어중간", ng, 100f * (nightLight + (1f - nightLight) * ((1f - ng) * dd + ng * (1f - dd))))); }
+            if (version >= 14) Add("메모 칸 " + now.memo[selIndex] + "개" + (version >= 15 ? "   뇌의 크기 " + now.hid[selIndex] + "칸" : ""));
+            if (version >= 16)
+            {
+                // 멀리서 오는 식물의 냄새: 종류마다 가장 센 쪽
+                string[] dirName = { "앞", "앞오른", "오른", "뒤오른", "뒤", "뒤왼", "왼", "앞왼" };
+                string far = "멀리서 오는 풀 냄새";
+                string[] kn = { "살 깎는 독", "굼뜨는 독", "말리는 독" };
+                for (int q = 0; q < 3; q++)
+                {
+                    int best = 0; float bv = 0f;
+                    for (int d = 0; d < 8; d++) { float v = Mathf.Max(0, (sbyte)now.mind[mb + 205 + q * 8 + d]) / 1.27f; if (v > bv) { bv = v; best = d; } }
+                    far += string.Format("\n{0} {1:0}%{2}", kn[q], bv, bv > 0.5f ? " (" + dirName[best] + ")" : "");
+                }
+                Add(far);
+            }
+            if (version >= 12) Add(string.Format((version >= 17 ? "코를 대고 맡은 풀 냄새 (킁킁 뒤에만)" : "발밑 풀의 냄새") + "\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
+            if (fc > 0.01f) Add(string.Format("발밑에 주검 (썩은 정도 {0:0}%)", fr * 100f));
+        }
+        int wq = now.water[selIndex] & 3;
+        Add("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅") + ((now.water[selIndex] & 4) != 0 ? "   방금 물렸다!" : ""));
     }
 
     void OnGUI()
@@ -777,17 +849,24 @@ public class WorldViewer : MonoBehaviour
         GUI.depth = -10;   // 옛 뷰어 위에 그린다
         if (font != null) GUI.skin.font = font;
 
-        const float panelW = 340f;
-        const float pad = 10f;
-        GUI.color = new Color(0.07f, 0.07f, 0.08f, 1f);
-        GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), white);
+        const float pad = 8f, topH = 30f, stripH = 250f, rightW = 340f, lineH = 18f;
+        var panelCol = new Color(0.07f, 0.07f, 0.08f, 1f);
+        Fill(new Rect(0, 0, Screen.width, Screen.height), panelCol);
         GUI.color = Color.white;
 
-        float side = Mathf.Max(64f, Mathf.Min(Screen.height - 2 * pad, Screen.width - panelW - 3 * pad));
-        var mainRect = new Rect(pad, pad, side, side);
-        float panelX = side + 2 * pad;
-        float frac = playing ? Mathf.Clamp01(pos - (int)pos) : 0f;
         bool ready = fs != null && frameCount > 0;
+        var mainRect = new Rect(0f, topH, Screen.width, Mathf.Max(64f, Screen.height - topH - stripH));
+        mainW = mainRect.width; mainH = mainRect.height;
+        if (ready) cellPx = zoom * Mathf.Max(mainW / width, mainH / height);   // 확대 1 = 세계가 화면을 꼭 채움 (되풀이되어 보이지 않게)
+        float spanU = ready ? mainW / (cellPx * width) : 1f, spanV = ready ? mainH / (cellPx * height) : 1f;
+        float stripY = mainRect.yMax, bodyY = stripY + 22f + pad;
+        float mmS = stripH - 22f - 2f * pad;
+        var mm = new Rect(pad, bodyY, mmS, mmS);
+        float frac = playing ? Mathf.Clamp01(pos - (int)pos) : 0f;
+
+        bool runsOpen = showRuns || fs == null;
+        var popup = new Rect(Screen.width - 448f, topH + 6f, 440f, runsOpen ? 250f : 330f);
+        bool overPopup = (runsOpen || showHelp) && popup.Contains(ev.mousePosition);
 
         // 따라가기: 고른 주민이 화면 가운데에 오게
         int selIndex = -1;
@@ -809,7 +888,7 @@ public class WorldViewer : MonoBehaviour
             else if (ev.keyCode == KeyCode.Alpha3) { mode = 2; ev.Use(); }
             else if (ev.keyCode == KeyCode.Alpha4) { mode = 3; ev.Use(); }
         }
-        if (mainRect.Contains(ev.mousePosition))
+        if (ready && mainRect.Contains(ev.mousePosition) && !overPopup)
         {
             if (ev.type == EventType.ScrollWheel)
             {
@@ -823,194 +902,198 @@ public class WorldViewer : MonoBehaviour
             else if (ev.type == EventType.MouseDrag && ev.button == 0)
             {
                 selectedId = -1;   // 끌면 따라가기를 놓는다
-                center.x = Mathf.Repeat(center.x - ev.delta.x / side / zoom, 1f);
-                center.y = Mathf.Repeat(center.y + ev.delta.y / side / zoom, 1f);
+                center.x = Mathf.Repeat(center.x - ev.delta.x / (cellPx * width), 1f);
+                center.y = Mathf.Repeat(center.y + ev.delta.y / (cellPx * height), 1f);
                 ev.Use();
             }
-            else if (ev.type == EventType.MouseUp && ev.button == 0 && ready)
+            else if (ev.type == EventType.MouseUp && ev.button == 0)
             {
                 if (Vector2.Distance(pressAt, ev.mousePosition) < 4f)
-                    SelectAt(ev.mousePosition - new Vector2(mainRect.x, mainRect.y), side, frac);
+                    SelectAt(ev.mousePosition - new Vector2(mainRect.x, mainRect.y), frac);
             }
         }
+        // 미니맵을 누르거나 끌면 그 자리로 간다
+        if (ready && mm.Contains(ev.mousePosition) && ev.button == 0 && (ev.type == EventType.MouseDown || ev.type == EventType.MouseDrag))
+        {
+            selectedId = -1;
+            center = new Vector2(Mathf.Clamp01((ev.mousePosition.x - mm.x) / mmS), 1f - Mathf.Clamp01((ev.mousePosition.y - mm.y) / mmS));
+            ev.Use();
+        }
 
-        // ---- 세계
+        // ---- 자세한 지도
+        Texture2D tex = mode == 0 ? viewTex : mode == 1 ? heatTex : mode == 2 ? kindTex : terrainTex;
         if (ready && ev.type == EventType.Repaint)
         {
-            Texture2D tex = mode == 0 ? viewTex : mode == 1 ? heatTex : mode == 2 ? kindTex : terrainTex;
-            float span = 1f / zoom;
-            var uv = new Rect(center.x - span / 2f, center.y - span / 2f, span, span);
-            GUI.DrawTextureWithTexCoords(mainRect, tex, uv);
+            GUI.DrawTextureWithTexCoords(mainRect, tex, new Rect(center.x - spanU / 2f, center.y - spanV / 2f, spanU, spanV));
             if (day > 0 && showNight && mode == 0) { Fill(mainRect, new Color(0.02f, 0.03f, 0.10f, 0.72f * (1f - DayLight()))); GUI.color = Color.white; }   // 밤에는 어둡게
         }
         // 화면 밖으로 나가는 주민은 잘라 낸다. (묶음은 모든 이벤트에서 똑같이 열고 닫아야 다른 칸의 입력이 꼬이지 않는다)
         GUI.BeginGroup(mainRect);
-        if (ready && ev.type == EventType.Repaint && showCreatures && now.n > 0) DrawCreatures(side, frac);
-        if (ready && ev.type == EventType.Repaint && version >= 5 && selIndex >= 0) { if (version >= 8) DrawBrain8(selIndex, side); else DrawBrain(selIndex, side); }
+        if (ready && ev.type == EventType.Repaint && showCreatures && now.n > 0) DrawCreatures(frac);
+        if (ready && ev.type == EventType.Repaint && showBrain && version >= 5 && selIndex >= 0) { if (version >= 8) DrawBrain8(selIndex, mainH); else DrawBrain(selIndex, mainH); }
         GUI.EndGroup();
 
-        // ---- 패널
-        GUILayout.BeginArea(new Rect(panelX, pad, panelW, Screen.height - 2 * pad));
-        panelScroll = GUILayout.BeginScrollView(panelScroll, false, true);   // 창이 낮아도 아래 내용을 굴려서 볼 수 있게
-        GUILayout.BeginVertical(GUILayout.Width(panelW - 26f));   // 세로 막대 자리를 빼고 그린다 (가로로 잘리지 않게)
-        GUILayout.Label("누리 — 세계");
-        // ---- 기록 고르기 (맨 위에 둔다: 아래 내용이 길어져도 밀려나지 않게)
+        // ---- 위 띠: 지금이 언제인지, 주민 수, 기록·설명 버튼
+        Fill(new Rect(0, 0, Screen.width, topH), panelCol);
+        GUI.color = Color.white;
+        GUILayout.BeginArea(new Rect(pad, 3f, Screen.width - 2f * pad, topH - 4f));
         GUILayout.BeginHorizontal();
-        GUILayout.Label("기록 고르기 (새것이 위)");
-        if (GUILayout.Button("목록 새로 읽기", GUILayout.Width(110))) FindRuns();
-        GUILayout.EndHorizontal();
-        runsScroll = GUILayout.BeginScrollView(runsScroll, GUILayout.Height(Mathf.Min(118f, 8f + 22f * Mathf.Max(1, runs.Count))));
-        for (int i = 0; i < runs.Count; i++)
-        {
-            bool cur = runs[i] == path && fs != null;
-            if (GUILayout.Button((cur ? "▶ " : "") + RunName(runs[i]), GUILayout.Height(20)) && !cur)
-            {
-                path = runs[i];
-                Open();
-                active = true;
-            }
-        }
-        if (runs.Count == 0) GUILayout.Label("runs 폴더에 기록이 없다");
-        GUILayout.EndScrollView();
-        GUILayout.BeginHorizontal();
-        path = GUILayout.TextField(path);
-        if (GUILayout.Button("열기", GUILayout.Width(50))) { Open(); active = true; }
-        GUILayout.EndHorizontal();
-        if (error != "") GUILayout.Label("오류: " + error);
-        GUILayout.Space(6);
         if (ready)
         {
             float yearNow = (float)step / Mathf.Max(1, year);
             float prev = Mathf.Sin(2f * Mathf.PI * (step - 10) / Mathf.Max(1, year));
-            GUILayout.Label(string.Format("{0:0.00}년째  (스텝 {1})", yearNow, step));
+            string when = string.Format("{0:0.00}해째", yearNow);
             if (day > 0)
             {
                 float hour = 24f * ((step % day) / (float)day) + 6f;   // 하루는 해 뜰 녘(6시)에 시작한다
                 if (hour >= 24f) hour -= 24f;
-                GUILayout.Label(string.Format("{0}일째  {1:00}시쯤  ({2})   밝기 {3:0}%", step / day + 1, Mathf.Floor(hour), DayName(), DayLight() * 100f));
-                showNight = GUILayout.Toggle(showNight, "밤에 화면을 어둡게");
+                when += string.Format("  ·  {0}일째 {1:00}시쯤 ({2})", step / day + 1, Mathf.Floor(hour), DayName());
             }
-            GUILayout.Label("북쪽: " + SeasonName(season, prev) + "   /   남쪽: " + SeasonName(-season, -prev));
-            if (version >= 3) GUILayout.Label("주민 " + now.n + "마리   (기록 형식 v" + version + ")");
-            GUILayout.Space(6);
+            when += "  ·  북쪽 " + SeasonName(season, prev) + " / 남쪽 " + SeasonName(-season, -prev);
+            GUILayout.Label(when, GUILayout.ExpandWidth(false));
+            GUILayout.Space(24f);
+            if (version >= 3) GUILayout.Label("주민 " + now.n + "마리", GUILayout.ExpandWidth(false));
+        }
+        else GUILayout.Label("누리 — 세계", GUILayout.ExpandWidth(false));
+        GUILayout.FlexibleSpace();
+        if (fs != null) GUILayout.Label(RunName(path), GUILayout.ExpandWidth(false));
+        if (GUILayout.Button(runsOpen ? "기록 닫기" : "기록 고르기", GUILayout.Width(96f))) { showRuns = !runsOpen; if (showRuns) { showHelp = false; FindRuns(); } }
+        if (GUILayout.Button(showHelp ? "설명 닫기" : "설명", GUILayout.Width(80f))) { showHelp = !showHelp; if (showHelp) showRuns = false; }
+        GUILayout.EndHorizontal();
+        GUILayout.EndArea();
 
-            GUILayout.Label(string.Format("프레임 {0} / {1}", (int)pos + 1, frameCount));
-            float np = GUILayout.HorizontalSlider(pos, 0f, Mathf.Max(1, frameCount - 1));
+        // ---- 아래 띠
+        if (ready)
+        {
+            // 시간 줄
+            GUI.Label(new Rect(pad, stripY + 2f, 190f, 22f), string.Format("프레임 {0} / {1}", (int)pos + 1, frameCount));
+            float np = GUI.HorizontalSlider(new Rect(pad + 196f, stripY + 7f, Screen.width - 2f * pad - 196f, 14f), pos, 0f, Mathf.Max(1, frameCount - 1));
             if (Mathf.Abs(np - pos) > 0.001f) { pos = np; playing = false; follow = false; }
-            GUILayout.Space(6);
 
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(playing ? "정지" : "재생")) playing = !playing;
-            if (GUILayout.Button("처음으로")) { pos = 0f; follow = false; }
-            if (GUILayout.Button(follow ? "따라가는 중 (끄기)" : "지금 따라가기")) follow = !follow;
-            GUILayout.EndHorizontal();
-            GUILayout.Label(string.Format("빠르기: 초당 {0:0.#} 프레임", Mathf.Pow(2f, speedExp)));
-            speedExp = GUILayout.HorizontalSlider(speedExp, 0f, 10f);
-            GUILayout.Space(10);
-
-            GUILayout.Label("보기");
-            mode = GUILayout.Toolbar(mode, new[] { "1 모습", "2 기온", "3 식물", "4 지형" });
-            GUILayout.Space(6);
-            if (mode == 0)
-                GUILayout.Label("초록 = 식물, 모래색 = 메마른 땅, 갈색 = 젖은 흙,\n회색 = 바위, 파랑 = 강과 호수, 흰색 = 눈과 얼음");
-            else if (mode == 1)
-                GUILayout.Label("보라·파랑 = 영하, 흰색 = 0도 안팎,\n초록 = 선선함, 노랑 = 따뜻함, 빨강 = 더움");
-            else if (mode == 2)
-                GUILayout.Label("식물의 유전자를 색으로 본 것.\n빨강 = 더위를 좋아함, 초록 = 물 욕심이 큼,\n파랑 = 넓은 기온을 견딤. 색이 다르면 다른 식물.");
-            else
-                GUILayout.Label("주황 = 가파른 곳 (가기 힘듦),\n빨강 = 절벽 (못 감), 짙은 파랑 = 깊은 바다");
-            GUILayout.Space(6);
-            if (version >= 3)
+            // 왼쪽: 미니맵 (세계 전체). 흰 네모 = 자세한 지도가 보는 자리.
+            if (ev.type == EventType.Repaint) GUI.DrawTextureWithTexCoords(mm, tex, new Rect(0f, 0f, 1f, 1f));
+            GUI.BeginGroup(mm);
+            if (ev.type == EventType.Repaint)
             {
-                showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기 (밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림)");
-                GUILayout.Label("동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다\n붉은 기운 = 살 냄새가 나는 주민\n땅의 붉은 얼룩 = 주검 (썩으면 거무스름)\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸");
+                if (showCreatures)
+                {
+                    for (int i = 0; i < now.n; i++)
+                    {
+                        if (now.id[i] == selectedId) continue;
+                        Fill(new Rect((now.x[i] + 0.5f) / width * mmS - 1f, (now.y[i] + 0.5f) / height * mmS - 1f, 2f, 2f), new Color(1f, 0.55f, 0.95f, 0.9f));
+                    }
+                    if (selIndex >= 0) Fill(new Rect((now.x[selIndex] + 0.5f) / width * mmS - 3f, (now.y[selIndex] + 0.5f) / height * mmS - 3f, 6f, 6f), Color.yellow);
+                }
+                if (spanU < 0.999f || spanV < 0.999f)
+                {
+                    float rw = spanU * mmS, rh = spanV * mmS, cx = center.x * mmS, cy = (1f - center.y) * mmS;
+                    for (int oy = -1; oy <= 1; oy++)
+                        for (int ox = -1; ox <= 1; ox++)   // 세계의 끝은 반대쪽과 이어진다
+                            Outline(new Rect(cx - rw / 2f + ox * mmS, cy - rh / 2f + oy * mmS, rw, rh), Color.white, 2f);
+                }
+                GUI.color = Color.white;
             }
-            GUILayout.Space(10);
-            GUILayout.Label(string.Format("확대 {0:0.0}배  (휠 = 확대·축소, 드래그 = 이동)", zoom));
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("전체 보기")) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; }
-            if (GUILayout.Button("가까이")) zoom = Mathf.Max(zoom, 12f);
-            GUILayout.EndHorizontal();
+            GUI.EndGroup();
 
-            // ---- 고른 주민
-            GUILayout.Space(12);
+            // 가운데: 고른 주민
+            var mid = new Rect(mm.xMax + pad, bodyY, Mathf.Max(100f, Screen.width - mm.xMax - rightW - 3f * pad), mmS);
             if (selIndex >= 0)
             {
-                int a = now.action[selIndex];
-                string act = a == 255 ? "방금 태어남" : version >= 8 ? (a < ActionNames8.Length ? ActionNames8[a] : "?") : (a < ActionNames.Length ? ActionNames[a] : "?");
-                GUILayout.Label("따라가는 주민  #" + now.id[selIndex]);
-                if (version >= 5) GUILayout.Label("뇌 화면은 지도 왼쪽 아래에 있다");
-                else GUILayout.Label("이 기록에는 뇌 정보가 없다 (v5부터).\n목록에서 life/seed1 을 열 것");
-                GUILayout.Label(string.Format("몸 크기 {0:0.00}", now.body[selIndex]));
-                GUILayout.Label(string.Format("에너지 {0:0}%", now.energy[selIndex] / 255f * 100f));
-                if (version >= 4)
-                {
-                    GUILayout.Label(string.Format("몸의 물기 {0:0}%", now.wet[selIndex] / 255f * 100f));
-                    GUILayout.Label(string.Format("헤엄 능력 {0:0}%", now.swim[selIndex] / 255f * 100f));
-                    if (now.speed[selIndex] > 0)
-                    {
-                        float sp = now.speed[selIndex] / 255f * 3f;
-                        float stride = Mathf.Min(1f, sp * Mathf.Pow(Mathf.Max(now.body[selIndex], 0.0001f), 1f / 3f));
-                        GUILayout.Label(string.Format("속도 {0:0.00}  (한 칸 가는 데 {1:0.0}턴)", sp, 1f / stride));
-                    }
-                    if (version >= 8) GUILayout.Label(string.Format("시야각 {0:0}도  (볼 수 있는 거리 {1:0.0}칸)", now.fov[selIndex] / 255f * 360f, Mathf.Sqrt(50f / Mathf.Max(now.fov[selIndex] / 255f * 2f * Mathf.PI, 0.01f))));
-                    if (version >= 9) GUILayout.Label(string.Format("후각 {0:0.00}   지금 냄새의 세기 {1:0.00}\n(물에 들어가면 씻기고 뭍에서 다시 밴다)\n몸에서 나는 살 냄새 {2:0}%", now.nose[selIndex] / 255f * 3f, now.scent[selIndex] / 255f * 3f, now.meat[selIndex] / 255f * 100f));
-                    if (version >= 10)
-                    {
-                        float fl = (sbyte)now.feel[selIndex] / 127f;
-                        GUILayout.Label(string.Format("털의 두께 {0:0.00}\n지금: {1}", now.fur[selIndex] / 255f * 2f, fl < -0.02f ? string.Format("춥다 (편한 기온보다 {0:0}도 낮다)", -fl * 10f) : fl > 0.02f ? string.Format("덥다 (편한 기온보다 {0:0}도 높다)", fl * 10f) : "편하다"));
-                    }
-                    if (version >= 11)
-                    {
-                        int s3 = selIndex * 3, mb = selIndex * MindSize;
-                        float dt = now.diet[selIndex] / 255f;
-                        GUILayout.Label(string.Format("식성 {0:0.00}  ({1})\n풀에서 {2:0}%, 살에서 {3:0}% 건진다", dt, dt < 0.25f ? "풀 쪽" : dt > 0.75f ? "고기 쪽" : "가운데", Mathf.Exp(-(dt / 0.6f) * (dt / 0.6f)) * 100f, Mathf.Exp(-((1f - dt) / 0.6f) * ((1f - dt) / 0.6f)) * 100f));
-                        GUILayout.Label(string.Format("몸에 든 독 (내성)\n살을 깎는 독 {0:0}% ({3:0.00})\n굼뜨게 하는 독 {1:0}% ({4:0.00})\n말리는 독 {2:0}% ({5:0.00})", now.tox[s3] / 2.55f, now.tox[s3 + 1] / 2.55f, now.tox[s3 + 2] / 2.55f, now.tol[s3] / 255f, now.tol[s3 + 1] / 255f, now.tol[s3 + 2] / 255f));
-                        float fc = (sbyte)now.mind[mb + 139] / 127f, fr = (sbyte)now.mind[mb + 140] / 127f;
-                        if (version >= 22) { string[] hk = { "없음", "풀", "산 주민의 살", "주검" }; int kd = Mathf.Min((int)now.holdKind[selIndex], 3); GUILayout.Label(string.Format("입에 든 것: {0}{1}   삼킴: {2}", hk[kd], kd > 0 ? string.Format(" (한 입의 {0:0}%)", now.hold[selIndex] / 2.55f) : "", now.swallow[selIndex] > 0 ? "고름" : "안 고름")); }
-                        if (version >= 21) { float gr = now.grown[selIndex] / 255f; float wk = now.weak[selIndex] / 255f; GUILayout.Label(string.Format("자란 정도: {0:0}%  (낳으려면 {1:0}%)   {2}", 100f * gr, 100f * reproGrown, gr < reproGrown ? "덜 자라서 못 낳는 몸" : wk > 0f ? string.Format("낳고 아직 약함 ({0:0}% 남음)", 100f * wk) : "낳을 수 있는 몸")); }
-                        if (version >= 20) { float ab = now.absorb[selIndex] / 255f; GUILayout.Label(string.Format("흡수: {0:0.00}  (0 먹어서만 ~ 1 빨아들여서만)   걸음 {1:0}%   {2}", ab, 100f * (1f - ab), ab > 0.67f ? "식물에 가까움" : ab < 0.2f ? "동물" : "어중간")); }
-                        if (version >= 19) { float ng = now.night[selIndex] / 255f; float dd = (DayLight() - nightLight) / Mathf.Max(1e-6f, 1f - nightLight); GUILayout.Label(string.Format("눈: {0}  (낮눈 0 ~ 밤눈 1: {1:0.00})   지금 보이는 정도 {2:0}%", ng < 0.33f ? "낮눈" : ng > 0.67f ? "밤눈" : "어중간", ng, 100f * (nightLight + (1f - nightLight) * ((1f - ng) * dd + ng * (1f - dd))))); }
-                        if (version >= 14) GUILayout.Label("메모 칸 " + now.memo[selIndex] + "개" + (version >= 15 ? "   뇌의 크기 " + now.hid[selIndex] + "칸" : ""));
-                        if (version >= 16)
-                        {
-                            // 멀리서 오는 식물의 냄새: 종류마다 가장 센 쪽
-                            string[] dirName = { "앞", "앞오른", "오른", "뒤오른", "뒤", "뒤왼", "왼", "앞왼" };
-                            string far = "멀리서 오는 풀 냄새";
-                            string[] kn = { "살 깎는 독", "굼뜨는 독", "말리는 독" };
-                            for (int q = 0; q < 3; q++)
-                            {
-                                int best = 0; float bv = 0f;
-                                for (int d = 0; d < 8; d++) { float v = Mathf.Max(0, (sbyte)now.mind[mb + 205 + q * 8 + d]) / 1.27f; if (v > bv) { bv = v; best = d; } }
-                                far += string.Format("\n{0} {1:0}%{2}", kn[q], bv, bv > 0.5f ? " (" + dirName[best] + ")" : "");
-                            }
-                            GUILayout.Label(far);
-                        }
-                        if (version >= 12) GUILayout.Label(string.Format((version >= 17 ? "코를 대고 맡은 풀 냄새 (킁킁 뒤에만)" : "발밑 풀의 냄새") + "\n살 깎는 독 {0:0}%  굼뜨는 독 {1:0}%  말리는 독 {2:0}%", Mathf.Max(0, (sbyte)now.mind[mb + 144]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 145]) / 1.27f, Mathf.Max(0, (sbyte)now.mind[mb + 146]) / 1.27f));
-                        if (fc > 0.01f) GUILayout.Label(string.Format("발밑에 주검 (썩은 정도 {0:0}%)", fr * 100f));
-                    }
-                    int wq = now.water[selIndex] & 3;
-                    if ((now.water[selIndex] & 4) != 0) GUILayout.Label("방금 물렸다!");
-                    GUILayout.Label("있는 곳: " + (wq == 2 ? "깊은 물 (헤엄치는 중)" : wq == 1 ? "얕은 물 (걸어서 건너는 중)" : "땅"));
-                }
-                GUILayout.Label("세대 " + now.gen[selIndex]);
-                GUILayout.Label("방금 한 것: " + act);
-                if (GUILayout.Button("놓기")) selectedId = -1;
+                GUI.Label(new Rect(mid.x, mid.y, 240f, 22f), "따라가는 주민  #" + now.id[selIndex]);
+                if (GUI.Button(new Rect(mid.x + 244f, mid.y, 56f, 20f), "놓기")) selectedId = -1;
+                if (version >= 5) showBrain = GUI.Toggle(new Rect(mid.x + 312f, mid.y, 160f, 20f), showBrain, " 뇌 보기 (지도 위)");
+                CollectInfo(selIndex);
+                int rows = Mathf.Max(1, Mathf.FloorToInt((mid.height - 42f) / lineH));
+                int cols = (info.Count + rows - 1) / rows;
+                float colW = Mathf.Max(400f, (mid.width - 4f) / Mathf.Max(1, cols));
+                var view = new Rect(mid.x, mid.y + 24f, mid.width, mid.height - 24f);
+                infoScroll = GUI.BeginScrollView(view, infoScroll, new Rect(0f, 0f, cols * colW, rows * lineH));
+                for (int k = 0; k < info.Count; k++)
+                    GUI.Label(new Rect((k / rows) * colW, (k % rows) * lineH, colW - 10f, 22f), info[k]);
+                GUI.EndScrollView();
             }
             else if (selectedId >= 0)
             {
-                GUILayout.Label("따라가던 주민 #" + selectedId + " 은(는) 죽었다");
-                if (GUILayout.Button("확인")) selectedId = -1;
+                GUI.Label(new Rect(mid.x, mid.y, 320f, 22f), "따라가던 주민 #" + selectedId + " 은(는) 죽었다");
+                if (GUI.Button(new Rect(mid.x, mid.y + 26f, 56f, 20f), "확인")) selectedId = -1;
             }
             else if (version >= 3)
             {
-                GUILayout.Label("주민을 클릭하면 따라간다");
+                GUI.Label(new Rect(mid.x, mid.y, 320f, 22f), "주민을 클릭하면 따라간다");
             }
+
+            // 오른쪽: 버튼
+            GUILayout.BeginArea(new Rect(Screen.width - rightW - pad, bodyY, rightW, mmS));
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(playing ? "정지" : "재생")) playing = !playing;
+            if (GUILayout.Button("처음으로")) { pos = 0f; follow = false; }
+            if (GUILayout.Button(follow ? "끝 따라가는 중" : "끝 따라가기")) follow = !follow;
+            GUILayout.EndHorizontal();
+            GUILayout.Label(string.Format("빠르기: 초당 {0:0.#} 프레임", Mathf.Pow(2f, speedExp)));
+            speedExp = GUILayout.HorizontalSlider(speedExp, 0f, 10f);
+            GUILayout.Space(8f);
+            mode = GUILayout.Toolbar(mode, new[] { "1 모습", "2 기온", "3 식물", "4 지형" });
+            GUILayout.Space(8f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("전체 보기")) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; }
+            if (GUILayout.Button("가까이")) zoom = Mathf.Max(zoom, 6f);
+            GUILayout.Label(string.Format("확대 {0:0.0}배", zoom), GUILayout.Width(90f));
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
+            if (version >= 3) showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기");
+            if (day > 0) showNight = GUILayout.Toggle(showNight, string.Format(" 밤에 화면을 어둡게  (밝기 {0:0}%)", DayLight() * 100f));
+            GUILayout.EndArea();
         }
-        GUILayout.FlexibleSpace();
-        GUILayout.Label("Tab = 옛 주민 뷰어와 바꾸기");
-        GUILayout.EndVertical();
-        GUILayout.EndScrollView();
-        GUILayout.EndArea();
+
+        // ---- 떠 있는 창: 기록 고르기 / 설명 (지도 위, 오른쪽 위)
+        if (runsOpen)
+        {
+            Fill(popup, new Color(0.05f, 0.05f, 0.06f, 0.96f));
+            Outline(popup, new Color(0.4f, 0.4f, 0.42f), 1f);
+            GUILayout.BeginArea(new Rect(popup.x + 8f, popup.y + 6f, popup.width - 16f, popup.height - 12f));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("기록 고르기 (새것이 위)");
+            if (GUILayout.Button("목록 새로 읽기", GUILayout.Width(110))) FindRuns();
+            GUILayout.EndHorizontal();
+            runsScroll = GUILayout.BeginScrollView(runsScroll, GUILayout.Height(150f));
+            for (int i = 0; i < runs.Count; i++)
+            {
+                bool cur = runs[i] == path && fs != null;
+                if (GUILayout.Button((cur ? "▶ " : "") + RunName(runs[i]), GUILayout.Height(20)) && !cur)
+                {
+                    path = runs[i];
+                    Open();
+                    active = true;
+                    showRuns = false;
+                }
+            }
+            if (runs.Count == 0) GUILayout.Label("runs 폴더에 기록이 없다");
+            GUILayout.EndScrollView();
+            GUILayout.BeginHorizontal();
+            path = GUILayout.TextField(path);
+            if (GUILayout.Button("열기", GUILayout.Width(50))) { Open(); active = true; }
+            GUILayout.EndHorizontal();
+            if (error != "") GUILayout.Label("오류: " + error);
+            GUILayout.EndArea();
+        }
+        else if (showHelp)
+        {
+            Fill(popup, new Color(0.05f, 0.05f, 0.06f, 0.96f));
+            Outline(popup, new Color(0.4f, 0.4f, 0.42f), 1f);
+            GUILayout.BeginArea(new Rect(popup.x + 8f, popup.y + 6f, popup.width - 16f, popup.height - 12f));
+            GUILayout.Label("조작\n스페이스 = 재생·정지,  ← → = 한 프레임씩\n휠 = 확대·축소,  끌기 = 이동,  미니맵 누르기 = 그 자리로\n주민 누르기 = 따라가기,  1~4 = 보기 바꾸기\nTab = 옛 주민 뷰어와 바꾸기");
+            GUILayout.Space(6f);
+            if (mode == 0)
+                GUILayout.Label("지금 보기: 모습\n초록 = 식물, 모래색 = 메마른 땅, 갈색 = 젖은 흙,\n회색 = 바위, 파랑 = 강과 호수, 흰색 = 눈과 얼음");
+            else if (mode == 1)
+                GUILayout.Label("지금 보기: 기온\n보라·파랑 = 영하, 흰색 = 0도 안팎,\n초록 = 선선함, 노랑 = 따뜻함, 빨강 = 더움");
+            else if (mode == 2)
+                GUILayout.Label("지금 보기: 식물\n식물의 유전자를 색으로 본 것. 빨강 = 더위를 좋아함,\n초록 = 물 욕심이 큼, 파랑 = 넓은 기온을 견딤.");
+            else
+                GUILayout.Label("지금 보기: 지형\n주황 = 가파른 곳 (가기 힘듦),\n빨강 = 절벽 (못 감), 짙은 파랑 = 깊은 바다");
+            GUILayout.Space(6f);
+            GUILayout.Label("주민\n밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림, 동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다,  붉은 기운 = 살 냄새가 나는 주민\n땅의 붉은 얼룩 = 주검 (썩으면 거무스름)\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸\n미니맵: 분홍 점 = 주민, 노란 점 = 따라가는 주민, 흰 네모 = 지금 보는 자리");
+            GUILayout.EndArea();
+        }
     }
 }
