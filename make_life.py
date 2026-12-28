@@ -47,6 +47,7 @@ p.add_argument("--no-record", action="store_true", help="Unity용 기록을 남�
 p.add_argument("--record-years", type=float, default=2.0, help="마지막 몇 해를 기록할지")
 p.add_argument("--no-body", action="store_true", help="몸과 성장을 끈다 (첫 판과 비교용)")
 p.add_argument("--out", default="runs/life")
+p.add_argument("--name", default="", help="세상의 이름. 주면 기록을 runs/이름 에 바로 쌓는다 (같은 이름이 이미 있으면 시작하지 않는다). 안 주면 --out 아래 seedN 에 쌓는다")
 p.add_argument("--island", type=float, default=0.0, help="섬의 반지름 (세계 너비에 대한 비율, 0이면 없음)")
 p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 섬으로 옮기는 해")
 p.add_argument("--settlers", type=int, default=150)
@@ -72,7 +73,14 @@ a = p.parse_args()
 if a.world:
     a.world = a.world.format(seed=a.seed)  # 설정 파일에는 케이스 번호 자리를 {seed}로 적을 수 있다
 
-out = Path(a.cont) if a.cont else Path(a.out) / f"seed{a.seed}"
+if a.name and not a.cont:
+    if a.name != a.name.strip() or a.name in (".", "..") or any(c in a.name for c in '/\\:*?"<>|'):
+        raise SystemExit(f"세상의 이름으로 쓸 수 없다 (폴더 이름이 된다): {a.name!r}")
+    out = Path("runs") / a.name
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit(f"그 이름의 세상이 이미 있다: {out} (이으려면 --continue {out.as_posix()})")
+else:
+    out = Path(a.cont) if a.cont else Path(a.out) / f"seed{a.seed}"
 out.mkdir(parents=True, exist_ok=True)
 stop_file = out / "stop"  # 이 파일이 생기면 그 턴까지를 저장하고 끝낸다
 stop_file.unlink(missing_ok=True)  # 전에 남은 것이 있으면 치운다
