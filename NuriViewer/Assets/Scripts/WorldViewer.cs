@@ -6,7 +6,6 @@
 // 화면: 위 띠 (때, 주민 수, 기록·설명) / 지도 (구석에 미니맵과 버튼) / 맨 아래 시간 줄 / 주민을 고르면 오른쪽에 그 주민의 칸
 // 조작: 스페이스 = 재생·정지 / ← → = 한 프레임씩 / 휠 = 확대·축소 / 드래그 = 이동 / 미니맵 누르기 = 그 자리로
 //       주민 클릭 = 따라가기 (빈 곳 클릭 = 놓기) / 1 = 모습, 2 = 기온, 3 = 식물 종류, 4 = 지형
-//       Tab = 옛 주민 뷰어(NuriViewer)와 바꾸기
 //
 // 사용법: 이 파일을 Unity 프로젝트의 Assets 폴더에 넣고 Play를 누르면 된다 (실행 시 스스로 생성).
 
@@ -32,7 +31,7 @@ public class WorldViewer : MonoBehaviour
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
     static bool english = false;   // 설정 메뉴에서 고른다
-    internal static string T(string ko, string en) { return english ? en : ko; }   // 옛 주민 뷰어도 쓴다
+    static string T(string ko, string en) { return english ? en : ko; }
     const int FileHead = 4 + 5 * 4;
     int creatureSize = 16;
     int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
@@ -126,7 +125,6 @@ public class WorldViewer : MonoBehaviour
         disc = MakeDisc();
         MakeIcons();
         Open();
-        if (fs == null) active = false;   // 기록이 없으면 옛 뷰어를 가리지 않는다
     }
 
     // runs 폴더 아래의 기록 파일을 찾는다 (새로 쓴 것이 위로)
@@ -1068,10 +1066,8 @@ public class WorldViewer : MonoBehaviour
     void OnGUI()
     {
         Event ev = Event.current;
-        if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Tab) { active = !active; ev.Use(); }
         if (!active) return;
 
-        GUI.depth = -10;   // 옛 뷰어 위에 그린다
         if (font != null) GUI.skin.font = font;
 
         const float pad = 8f, topH = 30f, timeH = 26f, sideFull = 432f, mmS = 200f;
@@ -1340,7 +1336,7 @@ public class WorldViewer : MonoBehaviour
             GUILayout.BeginArea(new Rect(popup.x + 8f, popup.y + 6f, popup.width - 16f, popup.height - 12f));
             if (english)
             {
-                GUILayout.Label("Controls\nSpace = play / pause,  ← → = one frame\nWheel = zoom,  drag = move,  click the minimap = go there\nClick a resident = follow it (its panel opens on the right)\n1~4 = change the view,  ESC = settings,  Tab = old resident viewer");
+                GUILayout.Label("Controls\nSpace = play / pause,  ← → = one frame\nWheel = zoom,  drag = move,  click the minimap = go there\nClick a resident = follow it (its panel opens on the right)\n1~4 = change the view,  ESC = settings");
                 GUILayout.Space(6f);
                 if (mode == 0)
                     GUILayout.Label("View now: Look\nGreen = plants, sand = dry ground, brown = wet soil,\ngray = rock, blue = rivers and lakes, white = snow and ice");
@@ -1357,7 +1353,7 @@ public class WorldViewer : MonoBehaviour
             }
             else
             {
-                GUILayout.Label("조작\n스페이스 = 재생·정지,  ← → = 한 프레임씩\n휠 = 확대·축소,  끌기 = 이동,  미니맵 누르기 = 그 자리로\n주민 누르기 = 따라가기 (오른쪽에 그 주민의 칸이 열린다)\n1~4 = 보기 바꾸기,  ESC = 설정,  Tab = 옛 주민 뷰어와 바꾸기");
+                GUILayout.Label("조작\n스페이스 = 재생·정지,  ← → = 한 프레임씩\n휠 = 확대·축소,  끌기 = 이동,  미니맵 누르기 = 그 자리로\n주민 누르기 = 따라가기 (오른쪽에 그 주민의 칸이 열린다)\n1~4 = 보기 바꾸기,  ESC = 설정");
                 GUILayout.Space(6f);
                 if (mode == 0)
                     GUILayout.Label("지금 보기: 모습\n초록 = 식물, 모래색 = 메마른 땅, 갈색 = 젖은 흙,\n회색 = 바위, 파랑 = 강과 호수, 흰색 = 눈과 얼음");
