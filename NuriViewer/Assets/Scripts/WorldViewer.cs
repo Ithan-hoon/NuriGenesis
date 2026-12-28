@@ -91,6 +91,8 @@ public class WorldViewer : MonoBehaviour
     float pos = 0f;
     int shown = -1, shownImage = -1;
     float scanTimer = 0f;
+    List<string> pieceList = new List<string>();   // 조각으로 쌓인 세계를 볼 때: 그 세계의 조각 전부 (해의 차례)
+    int pieceAt = -1;                              // 지금 보는 조각이 그 가운데 몇째인지
     float speedExp = 5f;     // 초당 2^speedExp 프레임
     int step;
     float season;
@@ -216,6 +218,13 @@ public class WorldViewer : MonoBehaviour
         return list.Count > 0 ? list[list.Count - 1] : null;
     }
 
+    void RefreshPieces()
+    {
+        pieceList = IsPiece(path) ? PiecesOf(path) : new List<string>();
+        double me = IsPiece(path) ? PieceYear(path) : -1.0;
+        pieceAt = pieceList.FindIndex(x => PieceYear(x) == me);
+    }
+
     // 다른 조각으로 넘어간다. 따라가던 주민은 그대로 따라간다
     void SwitchPiece(string p)
     {
@@ -311,6 +320,7 @@ public class WorldViewer : MonoBehaviour
             selectedId = -1;
             now.n = 0; next.n = 0; hasNext = false;
             PlayerPrefs.SetString(PrefKey, path);
+            RefreshPieces();
         }
         catch (Exception e)
         {
@@ -463,6 +473,7 @@ public class WorldViewer : MonoBehaviour
         {
             scanTimer = 0f;
             Scan();
+            RefreshPieces();
             if (follow && IsPiece(path))
             {
                 // 끝을 따라갈 때: 더 새 조각이 생겼으면 그리로 넘어간다
@@ -1324,9 +1335,29 @@ public class WorldViewer : MonoBehaviour
         {
             // ---- 맨 아래: 시간 줄
             float ty = mainRect.yMax;
-            GUI.Label(new Rect(pad, ty + 2f, 190f, 22f), string.Format(T("프레임 {0} / {1}", "Frame {0} / {1}"), (int)pos + 1, frameCount));
-            float np = GUI.HorizontalSlider(new Rect(pad + 196f, ty + 7f, Screen.width - 2f * pad - 196f, 14f), pos, 0f, Mathf.Max(1, frameCount - 1));
-            if (Mathf.Abs(np - pos) > 0.001f) { pos = np; playing = false; follow = false; }
+            var barRect = new Rect(pad + 196f, ty + 7f, Screen.width - 2f * pad - 196f, 14f);
+            if (pieceAt >= 0 && pieceList.Count > 1)
+            {
+                // 조각으로 쌓인 세계: 막대 하나가 조각 전부를 덮는다. 지워진 해는 건너뛰고 있는 조각만 이어 붙인다
+                int per = Mathf.Max(1, Mathf.Max(frameCount, year / 4));   // 조각 하나의 장면 수 (반 해, 주민은 2턴마다)
+                float all = pieceAt * per + Mathf.Min(pos, per - 1);
+                GUI.Label(new Rect(pad, ty + 2f, 190f, 22f), string.Format(T("프레임 {0} / {1}", "Frame {0} / {1}"), (int)all + 1, pieceList.Count * per));
+                float na = GUI.HorizontalSlider(barRect, all, 0f, pieceList.Count * per - 1);
+                if (Mathf.Abs(na - all) > 0.001f)
+                {
+                    playing = false; follow = false;
+                    int to = Mathf.Clamp((int)(na / per), 0, pieceList.Count - 1);
+                    float inside = na - to * per;
+                    if (to != pieceAt) SwitchPiece(pieceList[to]);
+                    if (fs != null) pos = Mathf.Clamp(inside, 0f, Mathf.Max(0, frameCount - 1));
+                }
+            }
+            else
+            {
+                GUI.Label(new Rect(pad, ty + 2f, 190f, 22f), string.Format(T("프레임 {0} / {1}", "Frame {0} / {1}"), (int)pos + 1, frameCount));
+                float np = GUI.HorizontalSlider(barRect, pos, 0f, Mathf.Max(1, frameCount - 1));
+                if (Mathf.Abs(np - pos) > 0.001f) { pos = np; playing = false; follow = false; }
+            }
 
             // ---- 지도 왼쪽 아래: 미니맵 (세계 전체). 흰 네모 = 지도가 보는 자리.
             if (ev.type == EventType.Repaint)
@@ -1362,7 +1393,7 @@ public class WorldViewer : MonoBehaviour
             if (ev.type == EventType.Repaint) { Fill(tools, floatCol); GUI.color = Color.white; }
             float bx = tools.x + 8f, by = tools.y + 8f;
             if (IconButton(new Rect(bx, by, bw, bh), playing ? IcPause : IcPlay, playing ? T("정지 (스페이스)", "Pause (space)") : T("재생 (스페이스)", "Play (space)"), false)) playing = !playing;
-            if (IconButton(new Rect(bx + bs, by, bw, bh), IcStart, T("처음으로", "To start"), false)) { pos = 0f; follow = false; }
+            if (IconButton(new Rect(bx + bs, by, bw, bh), IcStart, T("처음으로", "To start"), false)) { if (pieceAt > 0) SwitchPiece(pieceList[0]); pos = 0f; follow = false; }
             if (IconButton(new Rect(bx + 2f * bs, by, bw, bh), IcEnd, T("끝 따라가기 (돌고 있는 기록의 맨 끝을 본다)", "Follow the end (of a world still running)"), follow)) follow = !follow;
             if (version >= 11 && IconButton(new Rect(bx + 3f * bs, by, bw, bh), IcDist, T("분포 보기 (유전자마다 주민들이 어디에 몰려 있나)", "Distribution (where residents cluster, per gene)"), showDist)) showDist = !showDist;
             if (distOpen) DrawDist(distRect, selIndex, !showMenu);
