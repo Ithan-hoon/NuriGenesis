@@ -119,6 +119,7 @@ public class WorldViewer : MonoBehaviour
         font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 14);
         white = Texture2D.whiteTexture;
         disc = MakeDisc();
+        MakeIcons();
         Open();
         if (fs == null) active = false;   // 기록이 없으면 옛 뷰어를 가리지 않는다
     }
@@ -526,22 +527,21 @@ public class WorldViewer : MonoBehaviour
         if (pct) GUI.Label(new Rect(x + 82f + w, y - 3f, 44f, 22f), string.Format("{0:0}%", v * 100f));
     }
 
-    // v8의 뇌: 앞쪽 부채꼴을 보는 눈
-    void DrawBrain8(int i, float side)
+    // v8의 뇌: 아래 띠 가운데 칸에 가로로 펼쳐 그린다. 왼쪽부터 눈으로 본 것, 고르는 것, 코로 맡은 것.
+    const float BrainW = 1024f;
+    void DrawBrain8(int i, float x0, float y0)
     {
         int b = i * MindSize;
-        float x0 = 8f, y0 = side - 348f;
-        Fill(new Rect(x0, y0, 410f, 310f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 8f, y0 + 4f, 400f, 22f), string.Format("움직이기 전에 눈으로 본 것  (흰 점 = 자기, 위 = 향한 쪽)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
+        GUI.Label(new Rect(x0, y0, 410f, 22f), string.Format("눈으로 본 것  (흰 점 = 자기, 위 = 향한 쪽)  시야각 {0:0}도", now.fov[i] / 255f * 360f));
         var dark = new Color(0.16f, 0.16f, 0.17f);
         string[] names = { "식물", "다른 주민", "높낮이", "물" };
         if (version >= 16) names[1] = "주민과 주검";
         for (int g = 0; g < 4; g++)
         {
-            float gx = x0 + 10f + g * 100f, gy = y0 + 50f;
+            float gx = x0 + g * 100f, gy = y0 + 40f;
             GUI.color = Color.white;
-            GUI.Label(new Rect(gx, y0 + 27f, 98f, 22f), names[g]);
+            GUI.Label(new Rect(gx, y0 + 19f, 98f, 22f), names[g]);
             float fovR = Mathf.Max(now.fov[i] / 255f * 2f * Mathf.PI, 0.01f);
             float reach = Mathf.Max(1f, Mathf.Sqrt(50f / fovR));
             bool wide = fovR > Mathf.PI * 1.05f;   // 반 바퀴보다 넓게 보면 자기 자리를 가운데에 둔다
@@ -571,8 +571,7 @@ public class WorldViewer : MonoBehaviour
                     float cv = Mathf.Clamp01((sbyte)now.mind[b + 180 + k] / 127f * 2f);
                     if (cv > 0f) c = Color.Lerp(c, new Color(0.7f, 0.08f, 0.08f), Mathf.Sqrt(cv));
                 }
-                // 실제 시야각대로 펼친 부채꼴 위에 그린다 (위 = 향한 쪽)
-                // 자리 하나 = 부채꼴의 한 조각. 조각 안을 잘게 찍어 채운다.
+                // 실제 시야각대로 펼친 부채꼴 위에 그린다 (위 = 향한 쪽). 자리 하나 = 부채꼴의 한 조각.
                 for (int u = 0; u < 4; u++)
                     for (int w = 0; w < 4; w++)
                     {
@@ -588,79 +587,160 @@ public class WorldViewer : MonoBehaviour
         for (int k = 0; k < 6; k++)
         {
             float v = Mathf.Clamp01((sbyte)now.mind[b + 100 + k] / 127f);
-            Bar(x0 + 10f + (k % 3) * 134f, y0 + 144f + (k / 3) * 19f, 44f, me[k], v, false, k == 5 && v < 0.25f ? new Color(1f, 0.35f, 0.3f) : mc[k], false);
+            Bar(x0 + (k % 3) * 134f, y0 + 132f + (k / 3) * 19f, 44f, me[k], v, false, k == 5 && v < 0.25f ? new Color(1f, 0.35f, 0.3f) : mc[k], false);
         }
-        float hy = y0 + 184f;
+        float hy = y0 + 172f;
         GUI.color = Color.white;
-        GUI.Label(new Rect(x0 + 10f, hy, 80f, 22f), "가운데 층");
-        float hw = 304f / nHid;
+        GUI.Label(new Rect(x0, hy, 80f, 22f), "가운데 층");
+        float hw = 314f / nHid;
         int usable = version >= 15 ? now.hid[i] : nHid;
         for (int k = 0; k < nHid; k++)
         {
             float v = (sbyte)now.mind[b + nIn + k] / 127f;
-            var hr = new Rect(x0 + 92f + k * hw, hy + 3f, hw - 1.5f, 17f);
+            var hr = new Rect(x0 + 82f + k * hw, hy + 3f, hw - 1.5f, 17f);
             if (k >= usable) { Fill(new Rect(hr.x, hr.y + 7f, hr.width, 3f), new Color(0.25f, 0.25f, 0.27f)); continue; }   // 못 쓰는 칸
             Fill(hr, v >= 0f ? Color.Lerp(dark, new Color(0.75f, 0.55f, 1f), v) : Color.Lerp(dark, new Color(0.2f, 0.8f, 0.7f), -v));
         }
+
+        // 고르는 것. 노란 테두리 = 실제로 고른 것.
+        float x1 = x0 + 424f;
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x1, y0, 400f, 22f), "고르는 것  (노란 테두리 = 실제로 고른 것)");
+        int chosen = now.action[i];
+        int[] order = { 0, 1, 2, 4, 3, 6, 5, 7, 8 };   // 왼쪽 줄: 걷기·돌기·쉬기, 오른쪽 줄: 입에 넣기·물기·번식·킁킁·뱉기
+        for (int k = 0; k < nAct; k++)
+        {
+            int a = order[k];
+            float p = now.mind[b + nIn + nHid + a] / 255f;
+            Bar(x1 + (k >= 8 ? 1 : k / 4) * 204f, y0 + 28f + (k >= 8 ? 4 : k % 4) * 20f, 70f, ActionNames8[a], p, chosen == a, new Color(1f, 0.6f, 0.3f), true);
+        }
+        if (version >= 14)
+        {
+            // 메모 칸: 지난 턴에 적어 둔 것을 이번 턴에 읽는다. 쓸 수 없는 칸은 테두리만.
+            GUI.color = Color.white;
+            GUI.Label(new Rect(x1, y0 + 136f, 150f, 22f), string.Format("기억 (메모 칸 {0}개)", now.memo[i]));
+            for (int k = 0; k < 8; k++)
+            {
+                var mr = new Rect(x1 + 150f + k * 28f, y0 + 138f, 24f, 18f);
+                if (k >= now.memo[i]) { Fill(mr, new Color(0.25f, 0.25f, 0.27f)); Fill(new Rect(mr.x + 1f, mr.y + 1f, mr.width - 2f, mr.height - 2f), new Color(0.07f, 0.07f, 0.08f)); continue; }
+                float v = (sbyte)now.mind[b + 172 + k] / 127f;
+                Fill(mr, v >= 0f ? Color.Lerp(dark, new Color(1f, 0.85f, 0.3f), v) : Color.Lerp(dark, new Color(0.3f, 0.7f, 1f), -v));
+            }
+        }
+        if (version >= 10)
+        {
+            // 춥다/덥다: 가운데가 편함, 왼쪽 파랑 = 춥다, 오른쪽 빨강 = 덥다
+            float fv = (sbyte)now.mind[b + 130] / 127f;
+            GUI.color = Color.white;
+            GUI.Label(new Rect(x1, y0 + 164f, 60f, 22f), fv < -0.02f ? "춥다" : fv > 0.02f ? "덥다" : "편하다");
+            Fill(new Rect(x1 + 150f, y0 + 170f, 160f, 10f), dark);
+            if (fv < 0f) Fill(new Rect(x1 + 230f + 80f * fv, y0 + 170f, -80f * fv, 10f), new Color(0.35f, 0.6f, 1f));
+            else Fill(new Rect(x1 + 230f, y0 + 170f, 80f * fv, 10f), new Color(1f, 0.4f, 0.3f));
+            Fill(new Rect(x1 + 229f, y0 + 168f, 2f, 14f), Color.white);
+        }
+
         if (version >= 9)
         {
             // 코: 향한 쪽(위)을 기준으로 8방향에서 나는 냄새
-            float sx = x0 + 414f;
-            Fill(new Rect(sx, y0, 150f, 310f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
+            float x2 = x0 + 846f;
             GUI.color = Color.white;
-            GUI.Label(new Rect(sx + 8f, y0 + 4f, 140f, 22f), "코로 맡은 것 (위 = 앞)");
+            GUI.Label(new Rect(x2, y0, 178f, 22f), "코로 맡은 것  (위 = 앞)");
             string[] sn = { "냄새의 세기", "낯선 냄새", "살 냄새", "썩는 냄새" };
             Color[] sc2 = { new Color(0.95f, 0.85f, 0.4f), new Color(0.6f, 0.75f, 1f), new Color(1f, 0.3f, 0.3f), new Color(0.6f, 0.75f, 0.2f) };
             int nSmell = version >= 11 ? 4 : 3;
             for (int g = 0; g < nSmell; g++)
             {
-                float cy = y0 + 28f + g * (version >= 11 ? 70f : 92f) - (version >= 11 ? 20f : 0f);
+                float sx = x2 + (g % 2) * 90f, sy = y0 + 22f + (g / 2) * 86f;
                 GUI.color = Color.white;
-                GUI.Label(new Rect(sx + 8f, cy + 20f, 80f, 22f), sn[g]);
+                GUI.Label(new Rect(sx, sy, 88f, 22f), sn[g]);
                 for (int d = 0; d < 8; d++)
                 {
                     float v = Mathf.Clamp01((sbyte)now.mind[b + (g < 3 ? 106 + g * 8 : 131) + d] / 127f);
-                    Fill(new Rect(sx + 82f + (FaceX[d] + 1) * 21f, cy + 20f + (FaceY[d] + 1) * 21f, 20f, 20f), Color.Lerp(dark, sc2[g], Mathf.Sqrt(v)));
+                    Fill(new Rect(sx + (FaceX[d] + 1) * 17f, sy + 22f + (FaceY[d] + 1) * 17f, 16f, 16f), Color.Lerp(dark, sc2[g], Mathf.Sqrt(v)));
                 }
-                Fill(new Rect(sx + 82f + 21f + 8f, cy + 20f + 21f + 8f, 4f, 4f), Color.white);
+                Fill(new Rect(sx + 17f + 6f, sy + 22f + 17f + 6f, 4f, 4f), Color.white);
             }
-            if (version >= 10)
-            {
-                // 춥다/덥다: 가운데가 편함, 왼쪽 파랑 = 춥다, 오른쪽 빨강 = 덥다
-                float fv = (sbyte)now.mind[b + 130] / 127f;
-                Fill(new Rect(sx, y0 + 314f, 150f, 26f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
-                GUI.color = Color.white;
-                GUI.Label(new Rect(sx + 8f, y0 + 316f, 60f, 22f), fv < -0.02f ? "춥다" : fv > 0.02f ? "덥다" : "편하다");
-                Fill(new Rect(sx + 60f, y0 + 322f, 80f, 10f), dark);
-                if (fv < 0f) Fill(new Rect(sx + 100f + 40f * fv, y0 + 322f, -40f * fv, 10f), new Color(0.35f, 0.6f, 1f));
-                else Fill(new Rect(sx + 100f, y0 + 322f, 40f * fv, 10f), new Color(1f, 0.4f, 0.3f));
-                Fill(new Rect(sx + 99f, y0 + 320f, 2f, 14f), Color.white);
-            }
-        }
-        if (version >= 14)
-        {
-            // 메모 칸: 지난 턴에 적어 둔 것을 이번 턴에 읽는다. 쓸 수 없는 칸은 테두리만.
-            Fill(new Rect(x0, y0 + 314f, 410f, 26f), new Color(0.05f, 0.05f, 0.06f, 0.9f));
-            GUI.color = Color.white;
-            GUI.Label(new Rect(x0 + 10f, y0 + 316f, 150f, 22f), string.Format("기억 (메모 칸 {0}개)", now.memo[i]));
-            for (int k = 0; k < 8; k++)
-            {
-                var mr = new Rect(x0 + 160f + k * 28f, y0 + 318f, 24f, 18f);
-                if (k >= now.memo[i]) { Fill(mr, new Color(0.25f, 0.25f, 0.27f)); Fill(new Rect(mr.x + 1f, mr.y + 1f, mr.width - 2f, mr.height - 2f), new Color(0.05f, 0.05f, 0.06f)); continue; }
-                float v = (sbyte)now.mind[b + 172 + k] / 127f;
-                Fill(mr, v >= 0f ? Color.Lerp(dark, new Color(1f, 0.85f, 0.3f), v) : Color.Lerp(dark, new Color(0.3f, 0.7f, 1f), -v));
-            }
-        }
-        // 고르는 것. 노란 테두리 = 실제로 고른 것.
-        int chosen = now.action[i];
-        int[] order = { 0, 1, 2, 4, 3, 6, 5, 7, 8 };   // 왼쪽 줄: 걷기·돌기·쉬기, 오른쪽 줄: 입에 넣기·물기·번식·킁킁
-        for (int k = 0; k < nAct; k++)
-        {
-            int a = order[k];
-            float p = now.mind[b + nIn + nHid + a] / 255f;
-            Bar(x0 + 10f + (k >= 8 ? 1 : k / 4) * 204f, y0 + (nAct > 8 ? 210f : 214f) + (k >= 8 ? 4 : k % 4) * (nAct > 8 ? 20f : 22f), 70f, ActionNames8[a], p, chosen == a, new Color(1f, 0.6f, 0.3f), true);
         }
         GUI.color = Color.white;
+    }
+
+    // ---- 아이콘: 그림 파일 없이 코드로 그린다 (0~1 좌표에서 칠할 곳을 알려 주는 식을 받는다)
+    Texture2D[] icons;
+    const int IcPlay = 0, IcPause = 1, IcStart = 2, IcEnd = 3, IcLook = 4, IcHeat = 5, IcLeaf = 6, IcHill = 7, IcWhole = 8, IcNear = 9, IcBody = 10, IcMoon = 11;
+
+    static Texture2D MakeIcon(Func<float, float, bool> inside)
+    {
+        const int s = 32, ss = 4;
+        var t = new Texture2D(s, s, TextureFormat.RGBA32, false);
+        var px = new Color32[s * s];
+        for (int y = 0; y < s; y++)
+            for (int x = 0; x < s; x++)
+            {
+                int hit = 0;
+                for (int j = 0; j < ss; j++)
+                    for (int k = 0; k < ss; k++)
+                        if (inside((x + (k + 0.5f) / ss) / s, (y + (j + 0.5f) / ss) / s)) hit++;
+                px[(s - 1 - y) * s + x] = new Color32(255, 255, 255, (byte)(255 * hit / (ss * ss)));   // 그림은 아래가 0이라 뒤집어 담는다
+            }
+        t.SetPixels32(px);
+        t.Apply(false);
+        return t;
+    }
+
+    static float D(float x, float y, float cx, float cy) { return Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)); }
+    static bool TriR(float x, float y, float x0, float x1) { return x >= x0 && x <= x1 && Mathf.Abs(y - 0.5f) <= 0.3f * (x1 - x) / (x1 - x0); }   // 오른쪽을 가리키는 세모
+    static bool TriL(float x, float y, float x0, float x1) { return x >= x0 && x <= x1 && Mathf.Abs(y - 0.5f) <= 0.3f * (x - x0) / (x1 - x0); }   // 왼쪽을 가리키는 세모
+
+    void MakeIcons()
+    {
+        icons = new Texture2D[12];
+        icons[IcPlay] = MakeIcon((x, y) => TriR(x, y, 0.28f, 0.78f));
+        icons[IcPause] = MakeIcon((x, y) => y > 0.22f && y < 0.78f && ((x > 0.26f && x < 0.42f) || (x > 0.58f && x < 0.74f)));
+        icons[IcStart] = MakeIcon((x, y) => (x > 0.2f && x < 0.3f && y > 0.22f && y < 0.78f) || TriL(x, y, 0.34f, 0.8f));
+        icons[IcEnd] = MakeIcon((x, y) => (x > 0.7f && x < 0.8f && y > 0.22f && y < 0.78f) || TriR(x, y, 0.2f, 0.66f));
+        icons[IcLook] = MakeIcon((x, y) =>
+        {
+            float e = ((x - 0.5f) / 0.4f) * ((x - 0.5f) / 0.4f) + ((y - 0.5f) / 0.24f) * ((y - 0.5f) / 0.24f);
+            return (e < 1f && e > 0.62f) || D(x, y, 0.5f, 0.5f) < 0.11f;
+        });
+        icons[IcHeat] = MakeIcon((x, y) => (Mathf.Abs(x - 0.5f) < 0.07f && y > 0.14f && y < 0.66f) || D(x, y, 0.5f, 0.74f) < 0.16f);
+        icons[IcLeaf] = MakeIcon((x, y) =>
+        {
+            float u = ((x - 0.52f) - (y - 0.46f)) * 0.7071f, v = ((x - 0.52f) + (y - 0.46f)) * 0.7071f;
+            bool blade = (u / 0.36f) * (u / 0.36f) + (v / 0.18f) * (v / 0.18f) < 1f && Mathf.Abs(v) > 0.015f;
+            bool stem = Mathf.Abs(v) < 0.03f && u < -0.3f && u > -0.5f;
+            return blade || stem;
+        });
+        icons[IcHill] = MakeIcon((x, y) => y < 0.8f && (y > 0.22f + Mathf.Abs(x - 0.4f) * 1.5f || y > 0.44f + Mathf.Abs(x - 0.72f) * 1.5f));
+        icons[IcWhole] = MakeIcon((x, y) =>
+        {
+            float ax = Mathf.Abs(x - 0.5f), ay = Mathf.Abs(y - 0.5f);
+            bool frame = Mathf.Max(ax, ay) < 0.34f && Mathf.Max(ax, ay) > 0.26f;
+            return frame && (ax > 0.14f && ay > 0.14f);   // 네 귀퉁이만 남긴 틀
+        });
+        icons[IcNear] = MakeIcon((x, y) =>
+        {
+            float d = D(x, y, 0.42f, 0.42f);
+            float t = ((x - 0.6f) + (y - 0.6f)) * 0.7071f, n = Mathf.Abs((x - 0.6f) - (y - 0.6f)) * 0.7071f;
+            return (d < 0.28f && d > 0.2f) || (t > 0f && t < 0.3f && n < 0.05f);
+        });
+        icons[IcBody] = MakeIcon((x, y) => D(x, y, 0.5f, 0.52f) < 0.32f && D(x, y, 0.38f, 0.42f) > 0.08f && D(x, y, 0.62f, 0.42f) > 0.08f);
+        icons[IcMoon] = MakeIcon((x, y) => D(x, y, 0.48f, 0.5f) < 0.32f && D(x, y, 0.62f, 0.4f) > 0.28f);
+    }
+
+    // 아이콘 버튼. 켜진 것은 노란 테두리. 마우스를 올리면 이름이 뜬다.
+    bool IconButton(Rect r, int icon, string tip, bool on)
+    {
+        bool hit = GUI.Button(r, new GUIContent("", tip));
+        if (Event.current.type == EventType.Repaint)
+        {
+            float s = Mathf.Min(r.width, r.height) - 8f;
+            GUI.color = on ? new Color(1f, 0.9f, 0.3f) : new Color(0.9f, 0.9f, 0.92f);
+            GUI.DrawTexture(new Rect(r.center.x - s / 2f, r.center.y - s / 2f, s, s), icons[icon]);
+            if (on) Outline(r, new Color(1f, 0.9f, 0.3f), 2f);
+            GUI.color = Color.white;
+        }
+        return hit;
     }
 
     // 따라가는 주민의 뇌: 이번 턴에 본 것 → 가운데 층 → 행동마다의 확률
@@ -767,7 +847,7 @@ public class WorldViewer : MonoBehaviour
     }
 
     // ---- 배치 (뷰어 2판): 위 띠, 가운데 자세한 지도, 아래 띠 (미니맵 / 고른 주민 / 버튼)
-    bool showHelp = false, showRuns = false, showBrain = true;
+    bool showHelp = false, showRuns = false;
     float mainW = 64f, mainH = 64f, cellPx = 1f;   // 자세한 지도의 크기와 한 칸의 픽셀 수
     Vector2 infoScroll;
     readonly List<string> info = new List<string>();
@@ -849,7 +929,7 @@ public class WorldViewer : MonoBehaviour
         GUI.depth = -10;   // 옛 뷰어 위에 그린다
         if (font != null) GUI.skin.font = font;
 
-        const float pad = 8f, topH = 30f, stripH = 250f, rightW = 340f, lineH = 18f;
+        const float pad = 8f, topH = 30f, stripH = 250f, rightW = 200f, lineH = 18f;
         var panelCol = new Color(0.07f, 0.07f, 0.08f, 1f);
         Fill(new Rect(0, 0, Screen.width, Screen.height), panelCol);
         GUI.color = Color.white;
@@ -930,7 +1010,7 @@ public class WorldViewer : MonoBehaviour
         // 화면 밖으로 나가는 주민은 잘라 낸다. (묶음은 모든 이벤트에서 똑같이 열고 닫아야 다른 칸의 입력이 꼬이지 않는다)
         GUI.BeginGroup(mainRect);
         if (ready && ev.type == EventType.Repaint && showCreatures && now.n > 0) DrawCreatures(frac);
-        if (ready && ev.type == EventType.Repaint && showBrain && version >= 5 && selIndex >= 0) { if (version >= 8) DrawBrain8(selIndex, mainH); else DrawBrain(selIndex, mainH); }
+        if (ready && ev.type == EventType.Repaint && version >= 5 && version < 8 && selIndex >= 0) DrawBrain(selIndex, mainH);   // 옛 기록의 뇌 화면은 지도 위에 그대로
         GUI.EndGroup();
 
         // ---- 위 띠: 지금이 언제인지, 주민 수, 기록·설명 버튼
@@ -999,14 +1079,21 @@ public class WorldViewer : MonoBehaviour
             var mid = new Rect(mm.xMax + pad, bodyY, Mathf.Max(100f, Screen.width - mm.xMax - rightW - 3f * pad), mmS);
             if (selIndex >= 0)
             {
-                GUI.Label(new Rect(mid.x, mid.y, 240f, 22f), "따라가는 주민  #" + now.id[selIndex]);
-                if (GUI.Button(new Rect(mid.x + 244f, mid.y, 56f, 20f), "놓기")) selectedId = -1;
-                if (version >= 5) showBrain = GUI.Toggle(new Rect(mid.x + 312f, mid.y, 160f, 20f), showBrain, " 뇌 보기 (지도 위)");
+                // 뇌 (눈·고르는 것·코)를 먼저 그리고, 그 오른쪽에 나머지를 글로 적는다
+                float tx = mid.x;
+                if (version >= 8)
+                {
+                    if (ev.type == EventType.Repaint) DrawBrain8(selIndex, mid.x, mid.y);
+                    tx = mid.x + BrainW + 14f;
+                }
+                float tw = Mathf.Max(120f, mid.xMax - tx);
+                GUI.Label(new Rect(tx, mid.y, 200f, 22f), "따라가는 주민  #" + now.id[selIndex]);
+                if (GUI.Button(new Rect(tx + 204f, mid.y, 56f, 20f), "놓기")) selectedId = -1;
                 CollectInfo(selIndex);
                 int rows = Mathf.Max(1, Mathf.FloorToInt((mid.height - 42f) / lineH));
                 int cols = (info.Count + rows - 1) / rows;
-                float colW = Mathf.Max(400f, (mid.width - 4f) / Mathf.Max(1, cols));
-                var view = new Rect(mid.x, mid.y + 24f, mid.width, mid.height - 24f);
+                float colW = Mathf.Max(380f, (tw - 4f) / Mathf.Max(1, cols));
+                var view = new Rect(tx, mid.y + 24f, tw, mid.height - 24f);
                 infoScroll = GUI.BeginScrollView(view, infoScroll, new Rect(0f, 0f, cols * colW, rows * lineH));
                 for (int k = 0; k < info.Count; k++)
                     GUI.Label(new Rect((k / rows) * colW, (k % rows) * lineH, colW - 10f, 22f), info[k]);
@@ -1022,27 +1109,22 @@ public class WorldViewer : MonoBehaviour
                 GUI.Label(new Rect(mid.x, mid.y, 320f, 22f), "주민을 클릭하면 따라간다");
             }
 
-            // 오른쪽: 버튼
-            GUILayout.BeginArea(new Rect(Screen.width - rightW - pad, bodyY, rightW, mmS));
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(playing ? "정지" : "재생")) playing = !playing;
-            if (GUILayout.Button("처음으로")) { pos = 0f; follow = false; }
-            if (GUILayout.Button(follow ? "끝 따라가는 중" : "끝 따라가기")) follow = !follow;
-            GUILayout.EndHorizontal();
-            GUILayout.Label(string.Format("빠르기: 초당 {0:0.#} 프레임", Mathf.Pow(2f, speedExp)));
-            speedExp = GUILayout.HorizontalSlider(speedExp, 0f, 10f);
-            GUILayout.Space(8f);
-            mode = GUILayout.Toolbar(mode, new[] { "1 모습", "2 기온", "3 식물", "4 지형" });
-            GUILayout.Space(8f);
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("전체 보기")) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; }
-            if (GUILayout.Button("가까이")) zoom = Mathf.Max(zoom, 6f);
-            GUILayout.Label(string.Format("확대 {0:0.0}배", zoom), GUILayout.Width(90f));
-            GUILayout.EndHorizontal();
-            GUILayout.Space(4f);
-            if (version >= 3) showCreatures = GUILayout.Toggle(showCreatures, " 주민 보이기");
-            if (day > 0) showNight = GUILayout.Toggle(showNight, string.Format(" 밤에 화면을 어둡게  (밝기 {0:0}%)", DayLight() * 100f));
-            GUILayout.EndArea();
+            // 오른쪽: 아이콘 버튼 (마우스를 올리면 이름이 뜬다)
+            float bx = Screen.width - rightW - pad, by = bodyY;
+            const float bw = 44f, bh = 38f, bs = 49f;
+            if (IconButton(new Rect(bx, by, bw, bh), playing ? IcPause : IcPlay, playing ? "정지 (스페이스)" : "재생 (스페이스)", false)) playing = !playing;
+            if (IconButton(new Rect(bx + bs, by, bw, bh), IcStart, "처음으로", false)) { pos = 0f; follow = false; }
+            if (IconButton(new Rect(bx + 2f * bs, by, bw, bh), IcEnd, "끝 따라가기 (돌고 있는 기록의 맨 끝을 본다)", follow)) follow = !follow;
+            GUI.Label(new Rect(bx, by + 42f, rightW, 22f), string.Format("빠르기: 초당 {0:0.#} 프레임", Mathf.Pow(2f, speedExp)));
+            speedExp = GUI.HorizontalSlider(new Rect(bx, by + 64f, rightW - 6f, 14f), speedExp, 0f, 10f);
+            string[] modeTip = { "1 모습", "2 기온", "3 식물의 종류", "4 지형" };
+            for (int k = 0; k < 4; k++)
+                if (IconButton(new Rect(bx + k * bs, by + 86f, bw, bh), IcLook + k, modeTip[k], mode == k)) mode = k;
+            if (IconButton(new Rect(bx, by + 130f, bw, bh), IcWhole, "전체 보기", false)) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; }
+            if (IconButton(new Rect(bx + bs, by + 130f, bw, bh), IcNear, "가까이", false)) zoom = Mathf.Max(zoom, 6f);
+            if (version >= 3 && IconButton(new Rect(bx + 2f * bs, by + 130f, bw, bh), IcBody, "주민 보이기", showCreatures)) showCreatures = !showCreatures;
+            if (day > 0 && IconButton(new Rect(bx + 3f * bs, by + 130f, bw, bh), IcMoon, string.Format("밤에 화면을 어둡게 (지금 밝기 {0:0}%)", DayLight() * 100f), showNight)) showNight = !showNight;
+            GUI.Label(new Rect(bx, by + 172f, rightW, 22f), string.Format("확대 {0:0.0}배", zoom));
         }
 
         // ---- 떠 있는 창: 기록 고르기 / 설명 (지도 위, 오른쪽 위)
@@ -1094,6 +1176,16 @@ public class WorldViewer : MonoBehaviour
             GUILayout.Space(6f);
             GUILayout.Label("주민\n밝은 분홍 = 배부름, 어두운 붉은색 = 굶주림, 동그라미의 크기 = 몸 크기\n하늘색 테두리 = 헤엄치는 중, 옅은 파랑 = 물을 걷는 중\n굵은 빨간 테두리 = 방금 물렸다,  붉은 기운 = 살 냄새가 나는 주민\n땅의 붉은 얼룩 = 주검 (썩으면 거무스름)\n눈 = 향한 쪽, 노란 칸 = 따라가는 주민의 눈이 보는 칸\n미니맵: 분홍 점 = 주민, 노란 점 = 따라가는 주민, 흰 네모 = 지금 보는 자리");
             GUILayout.EndArea();
+        }
+
+        // 마우스를 올린 버튼의 이름
+        if (ev.type == EventType.Repaint && !string.IsNullOrEmpty(GUI.tooltip))
+        {
+            Vector2 sz = GUI.skin.label.CalcSize(new GUIContent(GUI.tooltip));
+            var tr = new Rect(Mathf.Min(ev.mousePosition.x, Screen.width - sz.x - 18f), ev.mousePosition.y - 28f, sz.x + 12f, 24f);
+            Fill(tr, new Color(0f, 0f, 0f, 0.95f));
+            GUI.color = Color.white;
+            GUI.Label(new Rect(tr.x + 6f, tr.y + 1f, sz.x + 4f, 22f), GUI.tooltip);
         }
     }
 }
