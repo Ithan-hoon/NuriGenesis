@@ -153,9 +153,9 @@ public class NuriViewer : MonoBehaviour
             fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             if (!ReadFull(head, HeaderSize) ||
                 head[0] != (byte)'N' || head[1] != (byte)'U' || head[2] != (byte)'R' || head[3] != (byte)'I')
-                throw new IOException("누리 재생 파일이 아님");
+                throw new IOException(WorldViewer.T("누리 재생 파일이 아님", "Not a Nuri replay file"));
             version = BitConverter.ToInt32(head, 4);
-            if (version != 2 && version != 3) throw new IOException("형식 v" + version + " 파일은 읽을 수 없음");
+            if (version != 2 && version != 3) throw new IOException(WorldViewer.T("형식 v", "Format v") + version + WorldViewer.T(" 파일은 읽을 수 없음", " cannot be read"));
             bytesPerAgent = version >= 3 ? 16 : 14;
             colorMode = version >= 3 ? 2 : Mathf.Min(colorMode, 1);
             width = BitConverter.ToInt32(head, 8);
@@ -178,12 +178,12 @@ public class NuriViewer : MonoBehaviour
             scanPos = HeaderSize;
             Scan();
             PlayerPrefs.SetString(PrefKey, path);
-            status = "열림";
+            status = WorldViewer.T("열림", "open");
         }
         catch (Exception e)
         {
             Close();
-            status = "열기 실패: " + e.Message;
+            status = WorldViewer.T("열기 실패: ", "Failed to open: ") + e.Message;
         }
     }
 
@@ -391,7 +391,7 @@ public class NuriViewer : MonoBehaviour
         {
             Vector2 p;
             if (TryGetPos(selectedId, pos - idx, out p)) { camX = p.x; camY = p.y; }
-            else { selectedId = -1; selectedInfo = "선택한 주민이 죽었음"; }
+            else { selectedId = -1; selectedInfo = WorldViewer.T("선택한 주민이 죽었음", "The selected resident has died"); }
         }
     }
 
@@ -568,12 +568,12 @@ public class NuriViewer : MonoBehaviour
 
     static string ActName(byte a)
     {
-        if (a < 8) return "이동";
-        if (a == ActMouth) return "입에 넣기 (발밑)";
-        if (a >= ActDir0 && a < ActDir0 + 8) return "입에 넣기 (옆 칸)";
-        if (a == ActRest) return "쉬기";
-        if (a == ActRepro) return "번식";
-        return "방금 태어남";
+        if (a < 8) return WorldViewer.T("이동", "Move");
+        if (a == ActMouth) return WorldViewer.T("입에 넣기 (발밑)", "Mouth (underfoot)");
+        if (a >= ActDir0 && a < ActDir0 + 8) return WorldViewer.T("입에 넣기 (옆 칸)", "Mouth (next cell)");
+        if (a == ActRest) return WorldViewer.T("쉬기", "Rest");
+        if (a == ActRepro) return WorldViewer.T("번식", "Breed");
+        return WorldViewer.T("방금 태어남", "Just born");
     }
 
     void OnGUI()
@@ -678,9 +678,9 @@ public class NuriViewer : MonoBehaviour
         // ---- 패널
         GUILayout.BeginArea(new Rect(panelX, pad + miniSide + 10f, panelW, Screen.height - miniSide - 2 * pad - 10f));
         int step = A != null ? A.step : 0;
-        GUILayout.Label("스텝 " + step.ToString("N0") + "    주민 " + (A != null ? A.n : 0).ToString("N0") +
-                        "    최고 세대 " + (A != null ? A.maxGen : 0).ToString("N0") +
-                        (version >= 3 && A != null ? (A.winter ? "    겨울" : "    여름") : ""));
+        GUILayout.Label(WorldViewer.T("스텝 ", "Step ") + step.ToString("N0") + WorldViewer.T("    주민 ", "    residents ") + (A != null ? A.n : 0).ToString("N0") +
+                        WorldViewer.T("    최고 세대 ", "    top generation ") + (A != null ? A.maxGen : 0).ToString("N0") +
+                        (version >= 3 && A != null ? (A.winter ? WorldViewer.T("    겨울", "    winter") : WorldViewer.T("    여름", "    summer")) : ""));
 
         if (last >= 0)
         {
@@ -688,20 +688,20 @@ public class NuriViewer : MonoBehaviour
             if (Mathf.Abs(v - pos) > 0.0001f) { pos = Mathf.Clamp(v, 0, last); follow = false; }
         }
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button(playing && !follow ? "일시정지" : "재생")) { playing = !(playing && !follow); follow = false; }
+        if (GUILayout.Button(playing && !follow ? WorldViewer.T("일시정지", "Pause") : WorldViewer.T("재생", "Play"))) { playing = !(playing && !follow); follow = false; }
         if (GUILayout.Button("◀ 1")) Step(-1);
         if (GUILayout.Button("1 ▶")) Step(1);
         GUILayout.EndHorizontal();
 
         float fps = Mathf.Pow(2f, speedExp);
-        GUILayout.Label("속도  초당 " + (fps * recordEvery).ToString("0.#") + "스텝");
+        GUILayout.Label(WorldViewer.T("속도  초당 ", "Speed  ") + (fps * recordEvery).ToString("0.#") + WorldViewer.T("스텝", " steps/s"));
         speedExp = GUILayout.HorizontalSlider(speedExp, -1f, 9f);
-        GUILayout.Label("확대  가로 " + zoom.ToString("0") + "칸");
+        GUILayout.Label(WorldViewer.T("확대  가로 ", "Zoom  ") + zoom.ToString("0") + WorldViewer.T("칸", " cells wide"));
         zoom = GUILayout.HorizontalSlider(zoom, 5f, Mathf.Max(6f, Mathf.Max(width, height)));
 
-        follow = GUILayout.Toggle(follow, " 라이브 (항상 최신 프레임)");
-        string[] modes = version >= 3 ? new[] { "에너지", "세대", "식성" } : new[] { "에너지", "세대" };
-        GUILayout.Label("색칠 기준");
+        follow = GUILayout.Toggle(follow, WorldViewer.T(" 라이브 (항상 최신 프레임)", " Live (always the newest frame)"));
+        string[] modes = version >= 3 ? new[] { WorldViewer.T("에너지", "Energy"), WorldViewer.T("세대", "Generation"), WorldViewer.T("식성", "Diet") } : new[] { WorldViewer.T("에너지", "Energy"), WorldViewer.T("세대", "Generation") };
+        GUILayout.Label(WorldViewer.T("색칠 기준", "Color by"));
         int cm = GUILayout.Toolbar(Mathf.Min(colorMode, modes.Length - 1), modes);
         if (cm != colorMode)
         {
@@ -709,33 +709,33 @@ public class NuriViewer : MonoBehaviour
             if (A != null) UpdateTextures(A);
         }
         if (version >= 3)
-            GUILayout.Label("식성 색: 하늘 = 초식, 노랑 = 잡식, 빨강 = 육식\n몸 크기 = 덩치   회보라 얼룩 = 시체   하얀 땅 = 겨울\n붉은 고리 = 물림");
+            GUILayout.Label(WorldViewer.T("식성 색: 하늘 = 초식, 노랑 = 잡식, 빨강 = 육식\n몸 크기 = 덩치   회보라 얼룩 = 시체   하얀 땅 = 겨울\n붉은 고리 = 물림", "Diet color: sky = plants, yellow = both, red = meat\nCircle size = body   gray-purple stain = corpse   white ground = winter\nRed ring = bitten"));
 
         GUILayout.Space(6);
         if (selectedId >= 0 && B != null)
         {
             int kb;
             if (B.index.TryGetValue(selectedId, out kb))
-                selectedInfo = "주민 #" + selectedId + "  (따라가는 중)\n세대 " + B.gen[kb] +
-                               "   에너지 " + Mathf.RoundToInt(B.energy[kb] / 255f * 100f) +
+                selectedInfo = WorldViewer.T("주민 #", "Resident #") + selectedId + WorldViewer.T("  (따라가는 중)\n세대 ", "  (following)\nGeneration ") + B.gen[kb] +
+                               WorldViewer.T("   에너지 ", "   energy ") + Mathf.RoundToInt(B.energy[kb] / 255f * 100f) +
                                (B.size != null
-                                   ? "\n덩치 " + (B.size[kb] / 64f).ToString("0.00") + "   식성 " + (B.diet[kb] / 255f).ToString("0.00") + " (0 초식 ~ 1 육식)"
+                                   ? WorldViewer.T("\n덩치 ", "\nBody ") + (B.size[kb] / 64f).ToString("0.00") + WorldViewer.T("   식성 ", "   diet ") + (B.diet[kb] / 255f).ToString("0.00") + WorldViewer.T(" (0 초식 ~ 1 육식)", " (0 plants ~ 1 meat)")
                                    : "") +
-                               "\n지금: " + ActName(B.act[kb]);
+                               WorldViewer.T("\n지금: ", "\nNow: ") + ActName(B.act[kb]);
             GUILayout.Label(selectedInfo);
-            if (GUILayout.Button("따라가기 해제")) selectedId = -1;
+            if (GUILayout.Button(WorldViewer.T("따라가기 해제", "Release"))) selectedId = -1;
         }
         else
         {
-            GUILayout.Label(selectedInfo.Length > 0 ? selectedInfo : "주민을 클릭하면 따라간다");
+            GUILayout.Label(selectedInfo.Length > 0 ? selectedInfo : WorldViewer.T("주민을 클릭하면 따라간다", "Click a resident to follow it"));
         }
 
         GUILayout.Space(6);
-        GUILayout.Label("미니맵 클릭: 이동   드래그: 이동   휠: 확대\n스페이스: 재생/정지   ← →: 한 프레임씩");
+        GUILayout.Label(WorldViewer.T("미니맵 클릭: 이동   드래그: 이동   휠: 확대\n스페이스: 재생/정지   ← →: 한 프레임씩", "Minimap click: go there   drag: move   wheel: zoom\nSpace: play / pause   ← →: one frame"));
         GUILayout.Space(6);
-        GUILayout.Label("재생 파일   " + status);
+        GUILayout.Label(WorldViewer.T("재생 파일   ", "Replay file   ") + status);
         path = GUILayout.TextField(path);
-        if (GUILayout.Button("열기")) Open();
+        if (GUILayout.Button(WorldViewer.T("열기", "Open"))) Open();
         GUILayout.EndArea();
     }
 

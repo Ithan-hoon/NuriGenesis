@@ -32,7 +32,7 @@ public class WorldViewer : MonoBehaviour
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
     static bool english = false;   // 설정 메뉴에서 고른다
-    static string T(string ko, string en) { return english ? en : ko; }
+    internal static string T(string ko, string en) { return english ? en : ko; }   // 옛 주민 뷰어도 쓴다
     const int FileHead = 4 + 5 * 4;
     int creatureSize = 16;
     int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
