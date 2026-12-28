@@ -5,12 +5,17 @@
 
 도는 중에 멈추려면 기록 폴더 (runs/.../seedN)에 stop 이라는 이름의 파일을 둔다. 그 턴까지의 세계와 주민을 저장하고 끝낸다.
 반 해마다도 저장한다 (pause.pkl). 강제로 꺼졌으면 마지막으로 저장한 자리에서 이을 수 있다.
+
+    python make_life.py --config configs/1판.toml --years 0   (끝을 정하지 않고 돈다. 주민이 0이 되거나 stop 파일을 두면 끝난다)
+끝없이 돌 때는 기록을 반 해짜리 조각 파일로 나눠 쌓는다 (pieces/). 최근 --recent-gb 만큼만 두고 오래된 조각부터 지우되,
+--sample-every 해마다 --sample-years 해치는 samples/ 로 옮겨 지우지 않는다. 반 해 통계는 life.jsonl 에 한 줄씩 쌓인다.
     python make_life.py --continue runs/.../seedN          (멈춘 자리에서 잇는다. 설정은 그 폴더의 config.toml)
 
 식물만 키운 세계는 runs/life/seedN/planet.pkl 에 저장해 두고 다음에 다시 쓴다.
 """
 
 import argparse
+import itertools
 import json
 import os
 import pickle
@@ -30,7 +35,11 @@ p = argparse.ArgumentParser()
 p.add_argument("--seed", type=int, default=1)
 p.add_argument("--size", type=int, default=256)
 p.add_argument("--plant-years", type=int, default=10, help="주민을 올리기 전에 식물만 키우는 햇수")
-p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수")
+p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수 (0이면 끝을 정하지 않는다)")
+p.add_argument("--pieces", action=argparse.BooleanOptionalAction, default=False, help="기록을 반 해짜리 조각 파일로 나눠 쌓는다 (--years 0 이면 늘 그렇게 한다)")
+p.add_argument("--recent-gb", type=float, default=300.0, help="조각으로 쌓을 때: 최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다")
+p.add_argument("--sample-every", type=int, default=100, help="조각으로 쌓을 때: 이 햇수마다 표본을 남긴다 (0이면 남기지 않는다)")
+p.add_argument("--sample-years", type=int, default=1, help="조각으로 쌓을 때: 표본 하나의 길이 (해)")
 p.add_argument("--pop", type=int, default=300, help="처음 주민 수이자 창세 보충 하한")
 p.add_argument("--frames", type=int, default=200, help="기록할 때 한 해에 남길 그림 수 (200 = 10턴마다)")
 p.add_argument("--resume", default="", help="저장해 둔 세계와 주민(state.pkl)에서 이어서 돌린다")
@@ -138,16 +147,25 @@ if resumed is not None and not a.cont:
 if not a.cont:
     settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=f"이 실행에 쓰인 값 전부 ({out.as_posix()})")  # 기록 옆에 그때의 설정을 남긴다
 rec = None
-if not a.no_record and not (pause and pause["rec_start"] is None):
-    from nuri.planet_replay import PlanetRecorder
+half = year // 2
+pieces = a.pieces or a.years == 0  # 끝없이 돌 때는 늘 조각으로 쌓는다
+if not a.no_record and not (pause and pause["rec"] is None):
+    from nuri.planet_replay import PieceRecorder, PlanetRecorder
 
-    if pause:
-        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=pause["rec_start"], append=True, first=pause["rec_first"], offset=pause["rec_offset"])
+    if pieces:
+        rec = PieceRecorder(out, w, every=year // a.frames, life=life, piece_steps=half, recent_gb=a.recent_gb, sample_every=a.sample_every, sample_years=a.sample_years, resume=pause["rec"] if pause else None)
+    elif pause:
+        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=pause["rec"]["start"], append=True, first=pause["rec"]["first"], offset=pause["rec"]["offset"])
     else:
         rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
 
-rows, acc = (pause["rows"], pause["acc"]) if pause else ([], Counter())
-half = year // 2
+# 반 해 통계는 나오는 대로 life.jsonl 에 한 줄씩 적는다 (끝없이 돌아도 메모리에 쌓이지 않는다)
+stats = open(out / "life.jsonl", "r+b" if pause else "wb")
+if pause:
+    stats.truncate(pause["stats_offset"])  # 저장한 뒤에 더 적힌 줄은 버린다
+    stats.seek(0, 2)
+acc = pause["acc"] if pause else Counter()
+spawned_total = pause["spawned_total"] if pause else 0
 died_out = pause["died_out"] if pause else False
 stopped, stop_at = False, 0
 
@@ -155,12 +173,9 @@ stopped, stop_at = False, 0
 def save_point(done: int) -> None:
     """여기까지를 pause.pkl에 남긴다 (세계, 주민, 반 해 통계의 모으던 것, 기록의 자리). 이 파일이 있으면 이을 수 있는 실행이다."""
     gpu, life.gpu = life.gpu, None  # 그래픽카드의 것은 저장하지 않는다
-    offset = None
-    if rec:
-        rec.f.flush()
-        os.fsync(rec.f.fileno())
-        offset = rec.f.tell()
-    info = {"world": w, "life": life, "step": done, "rows": rows, "acc": acc, "died_out": died_out, "rec_start": rec.start if rec else None, "rec_first": rec.first if rec else True, "rec_offset": offset}
+    stats.flush()
+    os.fsync(stats.fileno())
+    info = {"world": w, "life": life, "step": done, "acc": acc, "died_out": died_out, "rec": rec.state() if rec else None, "stats_offset": stats.tell(), "spawned_total": spawned_total}
     tmp = out / "pause.pkl.tmp"
     with open(tmp, "wb") as f:  # 다 쓴 다음에 이름을 바꾼다. 쓰는 중에 꺼져도 앞의 것이 남는다
         f.write(pickle.dumps(info))
@@ -184,7 +199,8 @@ if a.gpu:
 
         rec.painter = Painter(w, gw.dev)
     print(f"그래픽카드로 계산: {gw.dev}", flush=True)
-for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
+first_step = pause["step"] + 1 if pause else 1
+for step in itertools.count(first_step) if a.years == 0 else range(first_step, a.years * year + 1):
     if stop_file.exists():
         stopped, stop_at = True, step - 1
         save_point(stop_at)
@@ -204,7 +220,7 @@ for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
             acc[k] += v
     acc["pop_sum"] += st["pop"]
     if rec:
-        rec.maybe_write(w)
+        rec.maybe_write(w, step) if pieces else rec.maybe_write(w)
     if island.any() and step == int(a.settle_year * year):
         print(f"  섬으로 옮김: {life.settle(island, a.settlers, land & ~island)}마리", flush=True)
     if step % half == 0:
@@ -290,7 +306,9 @@ for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
             "lat_min": float(w.lat[life.y, life.x].min()) if life.n else 0.0,
             "lat_max": float(w.lat[life.y, life.x].max()) if life.n else 0.0,
         }
-        rows.append(row)
+        stats.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
+        stats.flush()
+        spawned_total += row["spawned"]
         print(
             f"  {row['year']:4.1f}년: 주민 {row['pop']:5d} (평균 {row['pop_mean']:.0f}), 보충 {row['spawned']:5d}, 출생 {row['births']:6d}, 굶음 {row['starved']:5d} (목마름 {row['thirst']:5d}, 빠짐 {row['drowned']:5d}), 늙음 {row['aged']:3d}, "
             f"세대 {row['mean_gen']:.0f}, 수명 {row['lifespan']:.0f}, 다 자란 크기 {row['size_gene']:.2f}, 태어날 때 {row['baby_gene']:.2f}, 지금 몸 {row['body']:.2f}, 다 자람 {row['grown']:.0%} 속도 {row['speed_gene']:.2f} 보폭 {row['stride']:.2f} | 헤엄 {row['swim_gene']:.2f}(위쪽 {row['swim_p95']:.2f}) 물기 {row['wet']:.2f} 천 스텝당 마심 {row['drinks']:.0f} 물속 {row['in_water']:.0%}(깊은 데 {row['in_deep']:.1%}) | 걷기 {row['move_share']:.0%} 입 {row['mouth_share']:.0%}(맞힘 {row['mouth_hit']:.0%}) 쉬기 {row['rest_share']:.0%} 번식 {row['repro_share']:.0%} 막힘 {row['blocked']:.0%} | "
@@ -316,6 +334,8 @@ for step in range(pause["step"] + 1 if pause else 1, a.years * year + 1):
                 else:
                     print(f"        {name}: 없음", flush=True)
         acc.clear()
+        if rec and pieces:
+            rec.end_piece()  # 조각의 경계는 저장의 경계와 같다
         if died_out:
             break  # 주민이 없는 세계를 끝까지 돌리지 않는다
         save_point(step)  # 반 해마다 저장해 둔다 (강제로 꺼졌을 때 여기서 잇는다)
@@ -337,8 +357,11 @@ if life.seed_off_step >= 0:
 cap_step = getattr(life, "seed_cap_step", -1)
 if cap_step >= 0:
     print(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년")
-result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(sum(r.get("spawned", 0) for r in rows))}
+result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(spawned_total)}
 (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)")
-(out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+stats.close()
+if a.years > 0:  # 길이를 정하고 돈 실행은 전처럼 life.json 도 남긴다
+    rows = [json.loads(line) for line in (out / "life.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    (out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"끝: {time.time() - t0:.0f}초 → {out}")

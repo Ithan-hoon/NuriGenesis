@@ -18,6 +18,7 @@ v2 (주민 없음, 프레임마다 그림, 깃발 없음)도 뷰어가 읽는다
 
 from __future__ import annotations
 
+import os
 import struct
 import zlib
 from pathlib import Path
@@ -139,3 +140,88 @@ class PlanetRecorder:
 
     def close(self) -> None:
         self.f.close()
+
+    def state(self) -> dict:
+        """여기까지 적은 자리 (멈췄다 이을 때 쓴다)."""
+        self.f.flush()
+        os.fsync(self.f.fileno())
+        return {"start": self.start, "first": self.first, "offset": self.f.tell()}
+
+
+class PieceRecorder:
+    """기록을 조각 파일로 나눠 쌓는다 (끝없이 도는 본편용). 조각 하나는 piece_steps 스텝 (반 해)이고, 혼자서도 열리는 .nurw 파일이다.
+
+    pieces/y000100.5.nurw   이름의 숫자는 그 조각이 시작하는 해 (주민을 올린 뒤). 이름으로 차례를 세우니 바꾸지 않는다.
+    samples/100year/...     sample_every 해마다 sample_years 해치는 여기로 옮겨 두고 지우지 않는다 (표본).
+    pieces/ 가 recent_gb 를 넘으면 오래된 조각부터 지운다.
+    """
+
+    def __init__(self, folder, planet, every: int, life, piece_steps: int, recent_gb: float = 300.0, sample_every: int = 100, sample_years: int = 1, resume: dict | None = None):
+        self.every, self.life, self.piece_steps, self.year = every, life, piece_steps, planet.cfg.year
+        self.recent, self.sample_every, self.sample_years = int(recent_gb * 1e9), sample_every, sample_years
+        self.pieces, self.samples = Path(folder) / "pieces", Path(folder) / "samples"
+        self.pieces.mkdir(parents=True, exist_ok=True)
+        self.rec, self.index, self.painter = None, -1, None
+        last = resume["piece"] if resume else -1
+        for f in list(self.pieces.glob("y*.nurw")) + list(self.samples.glob("*/y*.nurw")):
+            if self._index(f) > last:
+                f.unlink()  # 저장한 뒤에 생긴 조각 (꺼지기 직전의 것)은 버린다. 이으면서 다시 적는다
+        if resume:
+            self.index = last
+            if resume["offset"] is not None:  # 조각의 한가운데에서 멈췄다: 그 조각의 뒤에 붙인다
+                self.rec = PlanetRecorder(self.pieces / self._name(last), planet, every=every, life=life, append=True, first=resume["first"], offset=resume["offset"])
+
+    def _name(self, k: int) -> str:
+        return f"y{k * self.piece_steps / self.year:08.1f}.nurw"
+
+    def _index(self, f: Path) -> int:
+        return round(float(f.stem[1:]) * self.year / self.piece_steps)
+
+    def maybe_write(self, planet, step: int) -> None:
+        k = (step - 1) // self.piece_steps
+        if self.rec is None or k != self.index:
+            self.end_piece()
+            self.index = k
+            self.rec = PlanetRecorder(self.pieces / self._name(k), planet, every=self.every, life=self.life)
+        self.rec.painter = self.painter
+        self.rec.maybe_write(planet)
+
+    def end_piece(self) -> None:
+        """지금 조각을 닫고 제자리에 둔다: 표본이면 samples/ 로, 아니면 pieces/ 에 두고 넘치면 오래된 것부터 지운다."""
+        if self.rec is None:
+            return
+        self.rec.close()
+        self.rec = None
+        files = sorted(self.pieces.glob("y*.nurw"))
+        rest = []
+        for f in files:  # 표본은 samples/ 로 옮긴다. 다른 프로그램이 잡고 있어 못 옮기면 두었다가 다음에 다시 해 본다
+            y = self._index(f) * self.piece_steps // self.year  # 이 조각이 든 해
+            if self.sample_every > 0 and y % self.sample_every < self.sample_years:
+                to = self.samples / f"{y - y % self.sample_every}year"
+                to.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.replace(f, to / f.name)
+                except OSError:
+                    pass
+            else:
+                rest.append(f)
+        total = sum(f.stat().st_size for f in rest)
+        while total > self.recent and len(rest) > 1:  # 표본은 여기서 지우지 않는다
+            size = rest[0].stat().st_size
+            try:
+                rest[0].unlink()
+            except OSError:
+                break  # 잡혀 있어 못 지우면 다음 차례에
+            total -= size
+            rest.pop(0)
+
+    def state(self) -> dict:
+        if self.rec is None:
+            return {"piece": self.index, "offset": None, "first": True}
+        got = self.rec.state()
+        return {"piece": self.index, "offset": got["offset"], "first": got["first"]}
+
+    def close(self) -> None:
+        """조각의 한가운데에서 멈출 때: 닫기만 한다 (이으면 그 뒤에 붙는다)."""
+        if self.rec is not None:
+            self.rec.close()

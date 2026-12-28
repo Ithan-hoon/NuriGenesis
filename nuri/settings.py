@@ -24,7 +24,7 @@ CATALOG = Path(__file__).resolve().parent.parent / "docs" / "설정_목록.md"
 # 실행 묶음이 정하는 것. 세계와 주민 쪽에 같은 값을 또 적지 않는다.
 RUN_OWNS = {"planet": ("seed", "width", "height", "island"), "life": ("seed", "init_pop", "min_pop", "body_mode")}
 # 실행 묶음에 적지 않는 것 (어디에 쓰고 어디서 잇는지는 그때그때 다르다)
-RUN_SKIP = ("config", "set", "out", "resume", "plant_energy")
+RUN_SKIP = ("config", "set", "out", "resume", "plant_energy", "cont")
 
 
 def load(path) -> dict:
