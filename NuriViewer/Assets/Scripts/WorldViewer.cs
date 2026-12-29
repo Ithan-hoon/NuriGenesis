@@ -1414,7 +1414,6 @@ public class WorldViewer : MonoBehaviour
         }
         else GUILayout.Label(T("누리 — 세계", "Nuri — world"), GUILayout.ExpandWidth(false));
         GUILayout.FlexibleSpace();
-        if (fs != null && pieceWarn != "") { var keep = GUI.color; GUI.color = new Color(1f, 0.82f, 0.3f); GUILayout.Label(pieceWarn, GUILayout.ExpandWidth(false)); GUI.color = keep; GUILayout.Space(10f); }
         if (fs != null) GUILayout.Label(RunName(path), GUILayout.ExpandWidth(false));
         GUILayout.Space(84f);   // 전체 보기, 가까이 버튼의 자리
         GUILayout.EndHorizontal();
@@ -1548,6 +1547,17 @@ public class WorldViewer : MonoBehaviour
                     if (GUI.Button(new Rect(sx, sy + 26f, 56f, 20f), T("확인", "OK"))) selectedId = -1;
                 }
             }
+        }
+
+        // ---- 알림 띠: 조각의 이름과 안의 턴이 어긋날 때 (지도 위쪽에 가로로)
+        if (fs != null && pieceWarn != "")
+        {
+            var band = new Rect(mainRect.x, topH, mainRect.width, 28f);
+            Fill(band, new Color(0.32f, 0.22f, 0.02f, 0.94f));
+            Fill(new Rect(band.x, band.yMax - 2f, band.width, 2f), new Color(1f, 0.78f, 0.2f));
+            GUI.color = new Color(1f, 0.86f, 0.4f);
+            GUI.Label(new Rect(band.x + 12f, band.y + 4f, band.width - 24f, 22f), pieceWarn);
+            GUI.color = Color.white;
         }
 
         // ---- 떠 있는 창: 기록 고르기 / 설명 (지도 위, 오른쪽 위)
