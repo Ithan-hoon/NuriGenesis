@@ -169,10 +169,14 @@ def code_stamp() -> dict:
         return {"commit": "", "dirty": False}  # git이 없거나 저장소가 아니다
 
 
+def code_name(c: dict) -> str:
+    return c["commit"][:7] + (" + 커밋하지 않은 고침" if c["dirty"] else "") if c["commit"] else "git 연동 안 됨"
+
+
 code = code_stamp()
-print("코드: " + (code["commit"][:7] + (" + 커밋하지 않은 고침" if code["dirty"] else "") if code["commit"] else "커밋을 알 수 없다 (git 저장소가 아니다)"), flush=True)
+print("코드: " + code_name(code) + ("" if code["commit"] else " (어느 코드로 돌았는지는 기록에 남지 않는다)"), flush=True)
 if pause and pause.get("code") and pause["code"] != code:
-    print(f"주의: 멈추기 전에는 다른 코드로 돌았다 ({pause['code']['commit'][:7]}{' + 고침' if pause['code']['dirty'] else ''}). 규칙이 바뀌었으면 앞과 뒤가 다른 세상이다.", flush=True)
+    print(f"주의: 멈추기 전과 코드가 다르다 (앞: {code_name(pause['code'])}, 지금: {code_name(code)}). 규칙이 바뀌었으면 앞과 뒤가 다른 세상이다.", flush=True)
 with open(out / "code.jsonl", "a" if a.cont else "w", encoding="utf-8") as f:  # 시작하거나 이을 때마다 한 줄: 어느 턴부터 어느 코드로 돌았나
     f.write(json.dumps({"step": pause["step"] if pause else 0, **code, "when": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False) + "\n")
 rec = None
