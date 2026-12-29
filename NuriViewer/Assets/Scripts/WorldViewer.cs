@@ -1556,7 +1556,7 @@ public class WorldViewer : MonoBehaviour
             Fill(band, new Color(0.32f, 0.22f, 0.02f, 0.94f));
             Fill(new Rect(band.x, band.yMax - 2f, band.width, 2f), new Color(1f, 0.78f, 0.2f));
             GUI.color = new Color(1f, 0.86f, 0.4f);
-            GUI.Label(new Rect(band.x + 12f, band.y + 4f, band.width - 24f, 22f), pieceWarn);
+            GUI.Label(new Rect(band.x + 12f, band.y + 1f, band.width - 24f, 24f), pieceWarn);
             GUI.color = Color.white;
         }
 
