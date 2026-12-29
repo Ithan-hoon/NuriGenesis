@@ -70,6 +70,8 @@ public class WorldViewer : MonoBehaviour
     readonly List<string> runs = new List<string>();   // runs 폴더에서 찾은 기록들
     Vector2 runsScroll;
     string error = "";
+    string pieceWarn = "";                         // 조각의 이름 (해)과 안의 턴이 어긋날 때 알릴 글
+    string baseRoot = ""; long baseTurn = 0;       // 앞서 연 조각의 세계와, 그 세계에서 "이름의 0해"에 해당하는 턴
     FileStream fs;
     int version, width, height, every, year, frameHead, day;
     float nightLight = 1f;
@@ -365,12 +367,30 @@ public class WorldViewer : MonoBehaviour
             now.n = 0; next.n = 0; hasNext = false;
             PlayerPrefs.SetString(PrefKey, path);
             RefreshPieces();
+            CheckPieceName();
         }
         catch (Exception e)
         {
             error = e.Message;
             Close();
         }
+    }
+
+    // 조각의 이름은 그 조각이 시작하는 해다. 안에 든 첫 장면의 턴과 맞는지 본다.
+    //   이름의 해 × 한 해의 턴을 첫 장면의 턴에서 빼면 "주민을 올린 턴"이 나온다. 이것은 온 해여야 하고, 같은 세계의 조각이면 다 같아야 한다.
+    void CheckPieceName()
+    {
+        pieceWarn = "";
+        if (!IsPiece(path) || frameCount == 0 || year <= 0) return;
+        long named = (long)Math.Round(PieceYear(path) * year);
+        long b = stepOf[0] - 1 - named;
+        string root = WorldRoot(path);
+        string name = Path.GetFileName(path);
+        if (b < 0 || b % year != 0)
+            pieceWarn = T("주의: 조각 " + name + "의 이름과 안의 턴이 맞지 않는다 (첫 장면의 턴 " + stepOf[0] + ")", "Warning: piece " + name + " does not match the turns inside it (first frame at turn " + stepOf[0] + ")");
+        else if (root == baseRoot && b != baseTurn)
+            pieceWarn = T("주의: 조각 " + name + "은 앞의 조각과 해가 이어지지 않는다 (" + ((b - baseTurn) / (double)year).ToString("0.#") + "해 어긋남)", "Warning: piece " + name + " is out of step with the previous piece (off by " + ((b - baseTurn) / (double)year).ToString("0.#") + " years)");
+        else { baseRoot = root; baseTurn = b; }
     }
 
     // 아직 세지 않은 프레임을 센다. 코어가 쓰는 중이어도 다 쓰인 프레임까지만 센다.
@@ -1394,6 +1414,7 @@ public class WorldViewer : MonoBehaviour
         }
         else GUILayout.Label(T("누리 — 세계", "Nuri — world"), GUILayout.ExpandWidth(false));
         GUILayout.FlexibleSpace();
+        if (fs != null && pieceWarn != "") { var keep = GUI.color; GUI.color = new Color(1f, 0.82f, 0.3f); GUILayout.Label(pieceWarn, GUILayout.ExpandWidth(false)); GUI.color = keep; GUILayout.Space(10f); }
         if (fs != null) GUILayout.Label(RunName(path), GUILayout.ExpandWidth(false));
         GUILayout.Space(84f);   // 전체 보기, 가까이 버튼의 자리
         GUILayout.EndHorizontal();
