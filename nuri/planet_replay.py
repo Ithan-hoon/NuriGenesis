@@ -158,10 +158,16 @@ class PieceRecorder:
 
     def __init__(self, folder, planet, every: int, life, piece_steps: int, recent_gb: float = 300.0, sample_every: int = 100, sample_years: int = 1, resume: dict | None = None):
         self.every, self.life, self.piece_steps, self.year = every, life, piece_steps, planet.cfg.year
-        self.recent, self.sample_every, self.sample_years = int(recent_gb * 1e9), sample_every, sample_years
+        self.recent, self.sample_every, self.sample_years = int(recent_gb * 1e9), int(sample_every), int(sample_years)  # 폴더 이름에 쓰이니 정수로
         self.pieces, self.samples = Path(folder) / "pieces", Path(folder) / "samples"
         self.pieces.mkdir(parents=True, exist_ok=True)
         self.rec, self.index, self.painter = None, -1, None
+        self.lapse = Path(folder) / "timelapse.nurw"  # 조각마다 맨 앞 장면 하나를 여기에 붙여 둔다 (반 해에 한 장. 조각이 지워져도 남는다)
+        if not resume:
+            self.lapse.unlink(missing_ok=True)
+        elif resume.get("lapse") is not None and self.lapse.exists():
+            with open(self.lapse, "r+b") as f:
+                f.truncate(resume["lapse"])  # 저장한 뒤에 붙은 장면은 버린다. 이으면서 다시 붙는다
         last = resume["piece"] if resume else -1
         for f in list(self.pieces.glob("y*.nurw")) + list(self.samples.glob("*/y*.nurw")):
             if self._index(f) > last:
@@ -183,6 +189,16 @@ class PieceRecorder:
             self.end_piece()
             self.index = k
             self.rec = PlanetRecorder(self.pieces / self._name(k), planet, every=self.every, life=self.life)
+            self.rec.painter = self.painter
+            head = self.rec.f.tell()
+            self.rec.maybe_write(planet)  # 새 조각의 첫 장면 (그림이 든 장면이다)
+            self.rec.f.flush()
+            with open(self.pieces / self._name(k), "rb") as f:
+                got = f.read()
+            new = not self.lapse.exists() or self.lapse.stat().st_size == 0
+            with open(self.lapse, "ab") as f:
+                f.write(got if new else got[head:])  # 처음에는 머리 (지형)까지, 그 뒤로는 장면만
+            return
         self.rec.painter = self.painter
         self.rec.maybe_write(planet)
 
@@ -217,9 +233,12 @@ class PieceRecorder:
 
     def state(self) -> dict:
         if self.rec is None:
-            return {"piece": self.index, "offset": None, "first": True}
+            return {"piece": self.index, "offset": None, "first": True, "lapse": self._lapse_size()}
         got = self.rec.state()
-        return {"piece": self.index, "offset": got["offset"], "first": got["first"]}
+        return {"piece": self.index, "offset": got["offset"], "first": got["first"], "lapse": self._lapse_size()}
+
+    def _lapse_size(self) -> int:
+        return self.lapse.stat().st_size if self.lapse.exists() else 0
 
     def close(self) -> None:
         """조각의 한가운데에서 멈출 때: 닫기만 한다 (이으면 그 뒤에 붙는다)."""

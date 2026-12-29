@@ -11,9 +11,9 @@ years = 0
 # 최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다
 recent_gb = 300.0
 # 이 햇수마다 표본을 남긴다 (표본은 지우지 않는다)
-sample_every = 100.0
+sample_every = 100
 # 표본 하나의 길이 (해)
-sample_years = 1.0
+sample_years = 1
 frames = 200
 record_years = 2.0
 gpu = true
