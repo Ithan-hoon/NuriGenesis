@@ -8,7 +8,7 @@
 
     python make_life.py --config configs/1판.toml --years 0   (끝을 정하지 않고 돈다. 주민이 0이 되거나 stop 파일을 두면 끝난다)
 끝없이 돌 때는 기록을 반 해짜리 조각 파일로 나눠 쌓는다 (pieces/). 최근 --recent-gb 만큼만 두고 오래된 조각부터 지우되,
---sample-every 해마다 --sample-years 해치는 samples/ 로 옮겨 지우지 않는다. 반 해 통계는 life.jsonl 에 한 줄씩 쌓인다.
+--sample-every 해마다 --sample-years 해치는 samples/ 로 옮겨 지우지 않는다. 반 해 통계는 stats/y000000.jsonl 에 한 줄씩 쌓이고, --stats-years 해 (1,000해)마다 새 파일로 넘어간다 (stats/y001000.jsonl ...).
     python make_life.py --continue runs/.../seedN          (멈춘 자리에서 잇는다. 설정은 그 폴더의 config.toml)
 
 식물만 키운 세계는 runs/life/seedN/planet.pkl 에 저장해 두고 다음에 다시 쓴다.
@@ -41,6 +41,7 @@ p.add_argument("--plant-years", type=int, default=10, help="주민을 올리기 
 p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수 (0이면 끝을 정하지 않는다)")
 p.add_argument("--pieces", action=argparse.BooleanOptionalAction, default=False, help="기록을 반 해짜리 조각 파일로 나눠 쌓는다 (--years 0 이면 늘 그렇게 한다)")
 p.add_argument("--recent-gb", type=float, default=300.0, help="조각으로 쌓을 때: 최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다")
+p.add_argument("--stats-years", type=int, default=1000, help="반 해 통계를 이 햇수마다 새 파일로 나눠 적는다 (stats/y000000.jsonl, y001000.jsonl ...). 파일 하나가 너무 커지지 않게")
 p.add_argument("--sample-every", type=int, default=100, help="조각으로 쌓을 때: 이 햇수마다 표본을 남긴다 (0이면 남기지 않는다)")
 p.add_argument("--sample-years", type=int, default=1, help="조각으로 쌓을 때: 표본 하나의 길이 (해)")
 p.add_argument("--pop", type=int, default=300, help="처음 주민 수이자 창세 보충 하한")
@@ -193,11 +194,37 @@ if not a.no_record and not (pause and pause["rec"] is None):
     else:
         rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
 
-# 반 해 통계는 나오는 대로 life.jsonl 에 한 줄씩 적는다 (끝없이 돌아도 메모리에 쌓이지 않는다)
-stats = open(out / "life.jsonl", "r+b" if pause else "wb")
+# 반 해 통계는 나오는 대로 stats/ 아래의 파일에 한 줄씩 적는다 (끝없이 돌아도 메모리에 쌓이지 않는다).
+# 파일 하나에 --stats-years 해치. 이름의 숫자는 그 파일이 시작하는 해다: y000000.jsonl 에는 0.5해부터 1000.0해까지의 줄이 든다.
+stats_dir = out / "stats"
+stats_dir.mkdir(exist_ok=True)
+
+
+def stats_name(step: int) -> str:
+    """step 턴에 끝난 반 해의 줄이 들어갈 파일"""
+    span = max(1, a.stats_years)
+    return f"y{max(0, step - half) // year // span * span:06d}.jsonl"
+
+
+def stats_files() -> list:
+    return sorted(stats_dir.glob("y*.jsonl"))
+
+
 if pause:
+    stats_now = pause.get("stats_file", "y000000.jsonl")
+    if "stats_file" not in pause and (out / "life.jsonl").exists():  # 2026-12-30 전의 실행: 통계가 life.jsonl 하나였다
+        os.replace(out / "life.jsonl", stats_dir / stats_now)
+    for f in stats_files():
+        if f.name > stats_now:
+            f.unlink()  # 저장한 뒤에 새로 생긴 파일은 버린다
+    stats = open(stats_dir / stats_now, "r+b")
     stats.truncate(pause["stats_offset"])  # 저장한 뒤에 더 적힌 줄은 버린다
     stats.seek(0, 2)
+else:
+    for f in stats_files():
+        f.unlink()
+    stats_now = stats_name(0)
+    stats = open(stats_dir / stats_now, "wb")
 acc = pause["acc"] if pause else Counter()
 spawned_total = pause["spawned_total"] if pause else 0
 died_out = pause["died_out"] if pause else False
@@ -223,7 +250,7 @@ def save_point(done: int) -> None:
     t_a = time.time()
     stats.flush()
     os.fsync(stats.fileno())
-    info = {"world": w, "life": life, "step": done, "acc": acc, "died_out": died_out, "rec": rec.state() if rec else None, "stats_offset": stats.tell(), "spawned_total": spawned_total, "code": code}
+    info = {"world": w, "life": life, "step": done, "acc": acc, "died_out": died_out, "rec": rec.state() if rec else None, "stats_offset": stats.tell(), "stats_file": stats_now, "spawned_total": spawned_total, "code": code}
     tmp = out / "pause.pkl.tmp"
     t_b = time.time()
     with open(tmp, "wb") as f:  # 다 쓴 다음에 이름을 바꾼다. 쓰는 중에 꺼져도 앞의 것이 남는다
@@ -371,6 +398,10 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
             "lat_min": float(w.lat[life.y, life.x].min()) if life.n else 0.0,
             "lat_max": float(w.lat[life.y, life.x].max()) if life.n else 0.0,
         }
+        if stats_name(step) != stats_now:  # 다음 파일로 넘어간다
+            stats.close()
+            stats_now = stats_name(step)
+            stats = open(stats_dir / stats_now, "wb")
         stats.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
         stats.flush()
         spawned_total += row["spawned"]
@@ -430,6 +461,6 @@ result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 else "살�
 print(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)")
 stats.close()
 if a.years > 0:  # 길이를 정하고 돈 실행은 전처럼 life.json 도 남긴다
-    rows = [json.loads(line) for line in (out / "life.jsonl").read_text(encoding="utf-8").splitlines() if line]
+    rows = [json.loads(line) for f in stats_files() for line in f.read_text(encoding="utf-8").splitlines() if line]
     (out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 print(f"끝: {time.time() - t0:.0f}초 → {out}")

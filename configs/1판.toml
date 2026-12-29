@@ -14,6 +14,8 @@ recent_gb = 300.0
 sample_every = 100
 # 표본 하나의 길이 (해)
 sample_years = 1
+# 반 해 통계를 이 햇수마다 새 파일로 나눠 적는다 (stats/y000000.jsonl, y001000.jsonl ...)
+stats_years = 1000
 frames = 200
 record_years = 2.0
 gpu = true
