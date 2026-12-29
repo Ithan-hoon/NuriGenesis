@@ -93,6 +93,8 @@ public class WorldViewer : MonoBehaviour
     float scanTimer = 0f;
     List<string> pieceList = new List<string>();   // 조각으로 쌓인 세계를 볼 때: 그 세계의 조각 전부 (해의 차례)
     int pieceAt = -1;                              // 지금 보는 조각이 그 가운데 몇째인지
+    readonly List<int> stepOf = new List<int>();         // 그 프레임의 턴
+    int lapsePick = 0;                             // 타임랩스에서 볼 철: 0 = 둘 다, 1 = 한 해의 앞 반의 첫 장면만, 2 = 뒤 반의 첫 장면만
     bool sampleMode = false;                       // 표본을 골라 열었다: 그 표본 (1해)만 돌려 본다. 아니면 이어진 최근 기록을 본다
     float speedExp = 5f;     // 초당 2^speedExp 프레임
     int step;
@@ -343,7 +345,7 @@ public class WorldViewer : MonoBehaviour
             if (version >= 21) { var more = new byte[4]; ReadFully(more, 4); reproGrown = BitConverter.ToInt32(more, 0) / 1000f; }   // v21: 낳을 수 있는 크기의 선
             planeSize = width * height * 3;
             buf = new byte[planeSize];
-            offsets.Clear(); crowdAt.Clear(); imageOf.Clear();
+            offsets.Clear(); crowdAt.Clear(); imageOf.Clear(); stepOf.Clear();
             frameCount = 0;
 
             viewTex = MakeTex(); heatTex = MakeTex(); kindTex = MakeTex(); terrainTex = MakeTex();
@@ -389,6 +391,7 @@ public class WorldViewer : MonoBehaviour
                 }
             }
             offsets.Add(scanPos);
+            stepOf.Add(BitConverter.ToInt32(h, 0));
             crowdAt.Add(version == 2 ? -1 : at);
             imageOf.Add(images ? offsets.Count - 1 : (imageOf.Count > 0 ? imageOf[imageOf.Count - 1] : -1));
             scanPos += frameHead + body;
@@ -529,7 +532,35 @@ public class WorldViewer : MonoBehaviour
             }
         }
         pos = Mathf.Clamp(pos, 0f, frameCount - 1);
+        if (IsLapse && lapsePick > 0 && LapseHalf((int)pos) != lapsePick - 1)
+        {
+            // 고른 철의 장면이 아니면 그다음 장면으로 (끝이면 처음으로)
+            int k = (int)pos;
+            for (int n = 0; n < frameCount && LapseHalf(k) != lapsePick - 1; n++) k = (k + 1) % frameCount;
+            pos = k;
+        }
         Show((int)pos);
+    }
+
+    // 타임랩스: 조각마다 맨 앞 장면 하나씩을 모은 파일 (반 해에 한 장). 장면이 한 해의 앞 반의 것인지 뒤 반의 것인지로 철을 가른다
+    bool IsLapse { get { return fs != null && Path.GetFileName(path) == "timelapse.nurw"; } }
+
+    int LapseHalf(int idx)
+    {
+        if (idx < 0 || idx >= stepOf.Count || year < 2) return 0;
+        return ((stepOf[idx] - 1) / (year / 2)) % 2;
+    }
+
+    // 그 반의 장면이 북쪽에서 어느 철인지 (장면에 적힌 턴으로 센다). 그 반의 장면이 없으면 빈 글
+    string LapseName(int half)
+    {
+        for (int i = 0; i < stepOf.Count; i++)
+        {
+            if (LapseHalf(i) != half) continue;
+            float a = 2f * Mathf.PI * stepOf[i] / Mathf.Max(1, year);
+            return T("북쪽 ", "north ") + SeasonName(Mathf.Sin(a), Mathf.Sin(a) - Mathf.Cos(a));
+        }
+        return "";
     }
 
     static string SeasonName(float s, float prev)
@@ -1370,6 +1401,21 @@ public class WorldViewer : MonoBehaviour
             // ---- 맨 아래: 시간 줄
             float ty = mainRect.yMax;
             var barRect = new Rect(pad + 196f, ty + 7f, Screen.width - 2f * pad - 196f, 14f);
+            if (IsLapse)
+            {
+                // 타임랩스: 반 해에 한 장이라 두 철이 번갈아 나온다. 한 철만 골라 볼 수 있다 (이름은 장면에서 읽는다)
+                const float lw = 104f;
+                barRect.width -= 3f * lw + 12f;
+                string[] names = { T("둘 다", "both"), LapseName(0), LapseName(1) };
+                for (int k = 0; k < 3; k++)
+                {
+                    if (names[k] == "") continue;
+                    var r = new Rect(barRect.xMax + 12f + k * lw, ty + 1f, lw - 4f, 24f);
+                    GUI.color = lapsePick == k ? Color.white : new Color(1f, 1f, 1f, 0.55f);
+                    if (GUI.Button(r, names[k])) lapsePick = k;
+                    GUI.color = Color.white;
+                }
+            }
             if (pieceAt >= 0 && pieceList.Count > 1)
             {
                 // 조각으로 쌓인 세계: 막대 하나가 조각 전부를 덮는다. 지워진 해는 건너뛰고 있는 조각만 이어 붙인다
