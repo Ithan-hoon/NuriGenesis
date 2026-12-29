@@ -269,6 +269,13 @@ public class WorldViewer : MonoBehaviour
         selectedId = sel;
     }
 
+    // 기록의 종류 (기록 고르기의 탭): 0 최근 기록, 1 표본, 2 타임랩스, 3 그 밖 (한 파일짜리)
+    static int RunKind(string f)
+    {
+        if (IsPiece(f)) return InSamples(f) ? 1 : 0;
+        return Path.GetFileName(f) == "timelapse.nurw" ? 2 : 3;
+    }
+
     string RunName(string full)
     {
         if (IsPiece(full))
@@ -1233,6 +1240,7 @@ public class WorldViewer : MonoBehaviour
 
     // ---- 배치 (뷰어 2판): 위 띠, 지도 (왼쪽 아래 미니맵, 오른쪽 아래 버튼이 떠 있다), 맨 아래 시간 줄. 주민을 고르면 오른쪽에 세로 칸이 열린다.
     bool showHelp = false, showRuns = false, showMenu = false;
+    int runTab = 0;   // 기록 고르기에서 보고 있는 종류
     float mainW = 64f, mainH = 64f, cellPx = 1f;   // 자세한 지도의 크기와 한 칸의 픽셀 수
     Vector2 infoScroll;
 
@@ -1532,9 +1540,15 @@ public class WorldViewer : MonoBehaviour
             if (GUILayout.Button(T("목록 새로 읽기", "Refresh"), GUILayout.Width(110))) FindRuns();
             if (fs != null && GUILayout.Button(T("닫기", "Close"), GUILayout.Width(52))) showRuns = false;
             GUILayout.EndHorizontal();
-            runsScroll = GUILayout.BeginScrollView(runsScroll, GUILayout.Height(150f));
+            var tabCount = new int[4];
+            for (int i = 0; i < runs.Count; i++) tabCount[RunKind(runs[i])]++;
+            runTab = GUILayout.Toolbar(runTab, new string[] {
+                T("최근 기록", "Recent") + " " + tabCount[0], T("표본", "Samples") + " " + tabCount[1],
+                T("타임랩스", "Timelapse") + " " + tabCount[2], T("그 밖", "Other") + " " + tabCount[3] }, GUILayout.Height(22));
+            runsScroll = GUILayout.BeginScrollView(runsScroll, GUILayout.Height(126f));
             for (int i = 0; i < runs.Count; i++)
             {
+                if (RunKind(runs[i]) != runTab) continue;
                 bool cur = fs != null && (runs[i] == path || (IsPiece(runs[i]) && IsPiece(path) && InSamples(runs[i]) == sampleMode && (sampleMode ? PieceGroup(runs[i]) == PieceGroup(path) : WorldRoot(runs[i]) == WorldRoot(path))));
                 if (GUILayout.Button((cur ? "▶ " : "") + RunName(runs[i]), GUILayout.Height(20)) && !cur)
                 {
@@ -1546,6 +1560,7 @@ public class WorldViewer : MonoBehaviour
                 }
             }
             if (runs.Count == 0) GUILayout.Label(T("runs 폴더에 기록이 없다", "No recordings in the runs folder"));
+            else if (tabCount[runTab] == 0) GUILayout.Label(T("이 종류의 기록은 없다", "No recordings of this kind"));
             GUILayout.EndScrollView();
             GUILayout.BeginHorizontal();
             path = GUILayout.TextField(path);
@@ -1607,7 +1622,7 @@ public class WorldViewer : MonoBehaviour
             Outline(mr, new Color(0.45f, 0.45f, 0.48f), 1f);
             Head(mr.x + 16f, mr.y + 10f, T("설정", "Settings"));
             float my = mr.y + 40f, mw = mr.width - 32f;
-            if (GUI.Button(new Rect(mr.x + 16f, my, mw, 30f), T("기록 고르기", "Pick a recording"))) { showMenu = false; showHelp = false; showRuns = true; FindRuns(); }
+            if (GUI.Button(new Rect(mr.x + 16f, my, mw, 30f), T("기록 고르기", "Pick a recording"))) { showMenu = false; showHelp = false; showRuns = true; FindRuns(); if (fs != null) runTab = RunKind(path); }
             if (GUI.Button(new Rect(mr.x + 16f, my + 36f, mw, 30f), T("설명", "Help"))) { showMenu = false; showRuns = false; showHelp = true; }
             GUI.Label(new Rect(mr.x + 16f, my + 78f, mw, 22f), T("말", "Language"));
             var koR = new Rect(mr.x + 16f, my + 100f, mw / 2f - 3f, 30f); var enR = new Rect(mr.x + 16f + mw / 2f + 3f, my + 100f, mw / 2f - 3f, 30f);
