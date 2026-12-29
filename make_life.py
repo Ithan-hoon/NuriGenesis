@@ -17,6 +17,7 @@
 import argparse
 import itertools
 import json
+import lzma
 import os
 import pickle
 import time
@@ -190,6 +191,15 @@ def save_point(done: int) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, out / "pause.pkl")
+    span = int(a.sample_every * year)
+    if pieces and span > 0 and done % span == 0:  # 표본이 시작되는 해의 상태는 따로 남긴다 (지우지 않는다. 그 해로 돌아가 다시 돌릴 때 쓴다)
+        to = out / "samples" / f"{done // year}year"
+        to.mkdir(parents=True, exist_ok=True)
+        with open(to / "state.pkl.xz.tmp", "wb") as f:
+            f.write(lzma.compress(pickle.dumps(info), preset=6))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(to / "state.pkl.xz.tmp", to / "state.pkl.xz")
     life.gpu = gpu
 
 
@@ -208,6 +218,8 @@ if a.gpu:
         rec.painter = Painter(w, gw.dev)
     print(f"그래픽카드로 계산: {gw.dev}", flush=True)
 first_step = pause["step"] + 1 if pause else 1
+if pieces and not pause:
+    save_point(0)  # 주민을 올린 그 순간 (0해의 상태)
 for step in itertools.count(first_step) if a.years == 0 else range(first_step, a.years * year + 1):
     if stop_file.exists():
         stopped, stop_at = True, step - 1
