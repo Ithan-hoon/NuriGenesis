@@ -35,7 +35,8 @@ from nuri.life import FLESH, G_BABY, G_SIZE, G_SPEED, G_SWIM, Life, LifeConfig
 from nuri.planet import Planet, PlanetConfig
 
 p = argparse.ArgumentParser()
-p.add_argument("--seed", type=int, default=1)
+p.add_argument("--seed", type=int, default=1, help="세계 (지도)의 번호. --life-seed 를 주지 않으면 주민의 번호도 이것이다")
+p.add_argument("--life-seed", type=int, default=None, help="주민의 번호: 처음 주민의 뇌와 자리, 보충으로 들어오는 주민, 변이를 정한다. 주지 않으면 --seed 와 같다. 같은 세계에서 주민의 운만 바꿔 돌릴 때 쓴다")
 p.add_argument("--size", type=int, default=256)
 p.add_argument("--plant-years", type=int, default=10, help="주민을 올리기 전에 식물만 키우는 햇수")
 p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수 (0이면 끝을 정하지 않는다)")
@@ -84,7 +85,7 @@ if a.name and not a.cont:
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"그 이름의 세상이 이미 있다: {out} (이으려면 --continue {out.as_posix()})")
 else:
-    out = Path(a.cont) if a.cont else Path(a.out) / f"seed{a.seed}"
+    out = Path(a.cont) if a.cont else Path(a.out) / (f"seed{a.seed}" if a.life_seed is None or a.life_seed == a.seed else f"seed{a.seed}_life{a.life_seed}")
 out.mkdir(parents=True, exist_ok=True)
 stop_file = out / "stop"  # 이 파일이 생기면 그 턴까지를 저장하고 끝낸다
 stop_file.unlink(missing_ok=True)  # 전에 남은 것이 있으면 치운다
@@ -137,8 +138,10 @@ print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean(
 
 sh = w.shallow
 print(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", flush=True)
-lcfg = LifeConfig(seed=a.seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body)
+lcfg = LifeConfig(seed=a.seed if a.life_seed is None else a.life_seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body)
 settings.apply(lcfg, conf["life"], "주민")
+if not a.cont:
+    print(f"번호: 세계 {a.seed}, 주민 {lcfg.seed}", flush=True)
 if a.plant_energy is not None:
     lcfg.plant_energy = a.plant_energy
 for kv in a.set:
