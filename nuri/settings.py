@@ -2,10 +2,12 @@
 
 맨 위 묶음은 넷이다.
 
-    "실행"   make_life.py의 옵션 (케이스, 세계의 크기, 주민 수, 햇수 ...)
-    "세계"   nuri/planet.py의 PlanetConfig
-    "주민"   nuri/life.py의 LifeConfig
-    "유전자" 이것도 LifeConfig. 유전자마다 딸린 숫자를 따로 모은 것
+    run     make_life.py의 옵션 (케이스, 세계의 크기, 주민 수, 햇수 ...)
+    world   nuri/planet.py의 PlanetConfig
+    life    nuri/life.py의 LifeConfig
+    genes   이것도 LifeConfig. 유전자마다 딸린 숫자를 따로 모은 것
+
+2026-12-30 전에는 맨 위 묶음의 이름이 한글이었다 ("실행", "세계", "주민", "유전자"). 그때 적힌 파일도 읽는다.
 
 그 아래 묶음의 이름 ("먹기", "변이" ...)은 사람이 보기 좋게 나눈 것일 뿐이라 읽을 때는 보지 않는다.
 파일에 없는 값은 코드의 기본값을 쓴다. 모르는 이름이 있으면 멈춘다.
@@ -18,7 +20,9 @@ import re
 import tomllib
 from pathlib import Path
 
-TOPS = {"실행": "run", "세계": "planet", "주민": "life", "유전자": "life"}
+NAMES = {"run": "run", "world": "planet", "life": "life", "genes": "life"}
+OLD_NAMES = {"실행": "run", "세계": "world", "주민": "life", "유전자": "genes"}  # 옛 파일과 docs/설정_목록.md의 제목
+TOPS = {**NAMES, **{k: NAMES[v] for k, v in OLD_NAMES.items()}}
 CATALOG = Path(__file__).resolve().parent.parent / "docs" / "설정_목록.md"
 
 # 실행 묶음이 정하는 것. 세계와 주민 쪽에 같은 값을 또 적지 않는다.
@@ -43,7 +47,7 @@ def load(path) -> dict:
 
     for top, node in data.items():
         if top not in TOPS or not isinstance(node, dict):
-            raise SystemExit(f"설정 파일의 맨 위 묶음은 {', '.join(TOPS)} 가운데 하나여야 한다: {top}")
+            raise SystemExit(f"설정 파일의 맨 위 묶음은 {', '.join(NAMES)} 가운데 하나여야 한다: {top}")
         walk(node, TOPS[top], top)
     return got
 
@@ -119,7 +123,7 @@ def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
     """지금의 설정을 전부 파일로 적는다. 분류와 뜻은 docs/설정_목록.md에서, 거기 없으면 코드의 주석에서 가져온다."""
     cat = _catalog()
     lines = ["# 누리 설정 파일" + (f": {title}" if title else ""), "# 이름 위의 줄이 그 값의 뜻이다. 지운 값은 코드의 기본값으로 돈다.", "# 쓰는 법: python make_life.py --config 이_파일", ""]
-    lines.append('["실행"]')
+    lines.append("[run]")
     for k, v in run.items():
         if k not in RUN_SKIP and v is not None:
             lines.append(f"{k} = {_value(v)}")
@@ -134,7 +138,7 @@ def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
             top, group, meaning = cat.get((kind, f.name), ("세계" if kind == "planet" else "주민", "그 밖", notes.get(f.name, "")))
             groups.setdefault((top, group), []).append((rank.get((kind, f.name), len(rank)), f.name, meaning or notes.get(f.name, ""), getattr(cfg, f.name)))
     for (top, group), items in sorted(groups.items(), key=lambda g: min(x[0] for x in g[1])):
-        lines.append(f'["{top}"."{group}"]')
+        lines.append(f'[{OLD_NAMES.get(top, top)}."{group}"]')
         for _, name, meaning, v in sorted(items):
             if meaning:
                 lines.append(f"# {meaning}")

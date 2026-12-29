@@ -125,7 +125,7 @@ public class WorldViewer : MonoBehaviour
         string def = Path.Combine(runsRoot, "life", "seed1", "world.nurw");
         path = PlayerPrefs.GetString(PrefKey, def);
         sampleMode = IsPiece(path) && InSamples(path);
-        english = PlayerPrefs.GetInt(LangKey, 0) == 1;
+        english = PlayerPrefs.GetInt(LangKey, Application.systemLanguage == SystemLanguage.Korean ? 0 : 1) == 1;   // 고른 적이 없으면 컴퓨터의 언어를 따른다 (한국어가 아니면 영어)
         font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 14);
         white = Texture2D.whiteTexture;
         disc = MakeDisc();
