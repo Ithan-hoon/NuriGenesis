@@ -28,6 +28,7 @@ class PlanetConfig:
     height: int = 256
     land_frac: float = 0.36  # 땅의 비율
     island: float = 0.0  # 본토 반대편 바다에 두는 섬의 반지름 (세계 너비에 대한 비율, 0이면 없음). 본토와 같은 위도.
+    land_shift: float = 0.0  # 땅과 바다를 모양 그대로 남쪽으로 옮기는 거리 (세계 높이에 대한 비율, 0이면 그대로. 음수면 북쪽). 위도만 달라진다.
     year: int = 4000  # 한 해의 스텝 수 (하루의 20배)
     day: int = 200  # 하루의 스텝 수 (낮과 밤이 반반). 0이면 밤낮이 없다
     night_light: float = 0.2  # 한밤의 밝기 (한낮이 1)
@@ -182,6 +183,13 @@ class Planet:
 
         # 걷기 어려움: 옆 칸과의 높이 차 가운데 가장 큰 것
         self.slope = np.max([np.abs(e - np.roll(e, s, (0, 1))) for s in N8], axis=0) * land * k
+
+        # 땅 옮기기: 다 만든 땅과 바다를 통째로 남북으로 민다 (세계는 위아래로 이어져 있다). 위도는 그대로 두니 땅이 놓인 위도만 달라진다.
+        rows = int(round(getattr(cfg, "land_shift", 0.0) * H))
+        if rows:
+            for name in ("land", "island", "coast", "gather", "elev", "ground", "slope"):
+                setattr(self, name, np.roll(getattr(self, name), rows, 0))
+            land, e = self.land, self.elev
 
         # ── 날씨 (천천히 흘러가는 구름 두 겹) ──────────────
         self._cloud_a = fractal(rng, H, W, 1.9)
