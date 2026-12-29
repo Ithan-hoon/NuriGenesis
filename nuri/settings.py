@@ -9,7 +9,7 @@
 
 2026-12-30 전에는 맨 위 묶음의 이름이 한글이었다 ("실행", "세계", "주민", "유전자"). 그때 적힌 파일도 읽는다.
 
-그 아래 묶음의 이름 ("먹기", "변이" ...)은 사람이 보기 좋게 나눈 것일 뿐이라 읽을 때는 보지 않는다.
+그 아래 묶음의 이름 (eating, mutation ...)은 사람이 보기 좋게 나눈 것일 뿐이라 읽을 때는 보지 않는다.
 파일에 없는 값은 코드의 기본값을 쓴다. 모르는 이름이 있으면 멈춘다.
 """
 
@@ -24,6 +24,43 @@ NAMES = {"run": "run", "world": "planet", "life": "life", "genes": "life"}
 OLD_NAMES = {"실행": "run", "세계": "world", "주민": "life", "유전자": "genes"}  # 옛 파일과 docs/설정_목록.md의 제목
 TOPS = {**NAMES, **{k: NAMES[v] for k, v in OLD_NAMES.items()}}
 CATALOG = Path(__file__).resolve().parent.parent / "docs" / "설정_목록.md"
+
+# 아래 묶음의 이름: docs/설정_목록.md의 제목 → 파일에 적는 이름 (읽을 때는 보지 않는다. 여기 없는 제목은 그대로 적는다)
+GROUP_NAMES = {
+    "세계의 크기와 시간": "size_and_time",
+    "기온": "temperature",
+    "비와 물": "rain_and_water",
+    "식물이 자라고 죽기": "plant_growth_and_death",
+    "식물의 씨와 퍼지기": "plant_seeds_and_spread",
+    "처음 식물과 식물의 변이": "first_plants_and_plant_mutation",
+    "바다와 양분의 고리": "sea_and_nutrient_cycle",
+    "주민 전반과 창세 보충": "general_and_genesis_refill",
+    "행동에 드는 에너지": "action_costs",
+    "먹기": "eating",
+    "주검과 독": "carcass_and_poison",
+    "몸과 성장": "body_and_growth",
+    "번식": "reproduction",
+    "변이": "mutation",
+    "물과 지형": "water_and_terrain",
+    "냄새": "smell",
+    "추위와 더위": "cold_and_heat",
+    "다 자란 크기 (치수)": "adult_size",
+    "태어날 때 크기 (치수)": "birth_size",
+    "속도 (치수)": "speed",
+    "시야각 (치수)": "field_of_view",
+    "후각 (치수)": "smell_range",
+    "몸 냄새의 세기 (기능)": "body_odor",
+    "식성 (기능)": "diet",
+    "가운데 층 칸 수 (치수)": "hidden_size",
+    "헤엄 (기능)": "swimming",
+    "털 (기능)": "fur",
+    "밤눈 (기능)": "night_vision",
+    "흡수 (기능)": "absorption",
+    "독 내성 (셋) (기능)": "poison_resistance",
+    "메모 칸 수 (기능)": "memory_slots",
+    "무늬 (넷) (기능)": "pattern",
+    "그 밖": "other",
+}
 
 # 실행 묶음이 정하는 것. 세계와 주민 쪽에 같은 값을 또 적지 않는다.
 RUN_OWNS = {"planet": ("seed", "width", "height", "island"), "life": ("seed", "init_pop", "min_pop", "body_mode")}
@@ -138,7 +175,7 @@ def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
             top, group, meaning = cat.get((kind, f.name), ("세계" if kind == "planet" else "주민", "그 밖", notes.get(f.name, "")))
             groups.setdefault((top, group), []).append((rank.get((kind, f.name), len(rank)), f.name, meaning or notes.get(f.name, ""), getattr(cfg, f.name)))
     for (top, group), items in sorted(groups.items(), key=lambda g: min(x[0] for x in g[1])):
-        lines.append(f'[{OLD_NAMES.get(top, top)}."{group}"]')
+        lines.append(f"[{OLD_NAMES.get(top, top)}.{GROUP_NAMES[group]}]" if group in GROUP_NAMES else f'[{OLD_NAMES.get(top, top)}."{group}"]')
         for _, name, meaning, v in sorted(items):
             if meaning:
                 lines.append(f"# {meaning}")
