@@ -21,6 +21,7 @@ import lzma
 import os
 import pickle
 import subprocess
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -203,6 +204,19 @@ died_out = pause["died_out"] if pause else False
 stopped, stop_at = False, 0
 
 
+sample_job = None  # 표본의 상태를 옆에서 압축해 쓰는 일 (13초쯤 걸린다. 그동안 세상은 멈추지 않고 돈다)
+
+
+def write_sample_state(to: Path, blob: bytes) -> None:
+    t = time.time()
+    with open(to / "state.pkl.xz.tmp", "wb") as f:  # 다 쓴 다음에 이름을 바꾼다
+        f.write(lzma.compress(blob, preset=6))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(to / "state.pkl.xz.tmp", to / "state.pkl.xz")
+    print(f"표본의 상태를 남김: {to.name} ({(to / 'state.pkl.xz').stat().st_size / 1e6:.0f}MB, 옆에서 {time.time() - t:.1f}초)", flush=True)
+
+
 def save_point(done: int) -> None:
     """여기까지를 pause.pkl에 남긴다 (세계, 주민, 반 해 통계의 모으던 것, 기록의 자리). 이 파일이 있으면 이을 수 있는 실행이다."""
     gpu, life.gpu = life.gpu, None  # 그래픽카드의 것은 저장하지 않는다
@@ -224,13 +238,13 @@ def save_point(done: int) -> None:
     if pieces and span > 0 and done % span == 0:  # 표본이 시작되는 해의 상태는 따로 남긴다 (지우지 않는다. 그 해로 돌아가 다시 돌릴 때 쓴다)
         to = out / "samples" / f"{done // year}year"
         to.mkdir(parents=True, exist_ok=True)
-        with open(to / "state.pkl.xz.tmp", "wb") as f:
-            f.write(lzma.compress(pickle.dumps(info), preset=6))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(to / "state.pkl.xz.tmp", to / "state.pkl.xz")
+        global sample_job
+        if sample_job is not None:
+            sample_job.join()  # 앞의 것이 아직 안 끝났으면 기다린다 (표본 사이가 아주 짧을 때만)
+        sample_job = threading.Thread(target=write_sample_state, args=(to, blob))
+        sample_job.start()
     t_e = time.time()
-    print(f"저장 {t_e - t_a:.2f}초 (기록 파일 맞추기 {t_b - t_a:.2f}, 상태 묶기 {t_c - t_b:.2f}, 디스크에 쓰기 {t_d - t_c:.2f}, 표본의 상태 {t_e - t_d:.2f}), {len(blob) / 1e6:.0f}MB, 주민 {life.n}마리", flush=True)
+    print(f"저장 {t_e - t_a:.2f}초 (기록 파일 맞추기 {t_b - t_a:.2f}, 상태 묶기 {t_c - t_b:.2f}, 디스크에 쓰기 {t_d - t_c:.2f}, 표본의 상태 넘기기 {t_e - t_d:.2f}), {len(blob) / 1e6:.0f}MB, 주민 {life.n}마리", flush=True)
     life.gpu = gpu
 
 
@@ -398,6 +412,9 @@ img[life.y, life.x] = (255, 40, 200)
 pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
 life.gpu = None  # 그래픽카드의 것은 저장하지 않는다
 (out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
+if sample_job is not None and sample_job.is_alive():
+    print("표본의 상태를 마저 쓰는 중...", flush=True)
+    sample_job.join()
 if stopped:
     stop_file.unlink(missing_ok=True)
     print(f"멈춤: 주민을 올린 뒤 {stop_at / year:.2f}년 ({stop_at}턴). 이으려면: python make_life.py --continue {out.as_posix()}", flush=True)
