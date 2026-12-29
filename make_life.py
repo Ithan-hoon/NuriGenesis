@@ -206,15 +206,20 @@ stopped, stop_at = False, 0
 def save_point(done: int) -> None:
     """여기까지를 pause.pkl에 남긴다 (세계, 주민, 반 해 통계의 모으던 것, 기록의 자리). 이 파일이 있으면 이을 수 있는 실행이다."""
     gpu, life.gpu = life.gpu, None  # 그래픽카드의 것은 저장하지 않는다
+    t_a = time.time()
     stats.flush()
     os.fsync(stats.fileno())
     info = {"world": w, "life": life, "step": done, "acc": acc, "died_out": died_out, "rec": rec.state() if rec else None, "stats_offset": stats.tell(), "spawned_total": spawned_total, "code": code}
     tmp = out / "pause.pkl.tmp"
+    t_b = time.time()
     with open(tmp, "wb") as f:  # 다 쓴 다음에 이름을 바꾼다. 쓰는 중에 꺼져도 앞의 것이 남는다
-        f.write(pickle.dumps(info))
+        blob = pickle.dumps(info)
+        t_c = time.time()
+        f.write(blob)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, out / "pause.pkl")
+    t_d = time.time()
     span = int(a.sample_every * year)
     if pieces and span > 0 and done % span == 0:  # 표본이 시작되는 해의 상태는 따로 남긴다 (지우지 않는다. 그 해로 돌아가 다시 돌릴 때 쓴다)
         to = out / "samples" / f"{done // year}year"
@@ -224,6 +229,8 @@ def save_point(done: int) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(to / "state.pkl.xz.tmp", to / "state.pkl.xz")
+    t_e = time.time()
+    print(f"저장 {t_e - t_a:.2f}초 (기록 파일 맞추기 {t_b - t_a:.2f}, 상태 묶기 {t_c - t_b:.2f}, 디스크에 쓰기 {t_d - t_c:.2f}, 표본의 상태 {t_e - t_d:.2f}), {len(blob) / 1e6:.0f}MB, 주민 {life.n}마리", flush=True)
     life.gpu = gpu
 
 
