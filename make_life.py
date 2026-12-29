@@ -20,6 +20,7 @@ import json
 import lzma
 import os
 import pickle
+import subprocess
 import time
 from collections import Counter
 from pathlib import Path
@@ -155,6 +156,25 @@ if resumed is not None and not a.cont:
         setattr(life.cfg, k, type(getattr(lcfg, k))(float(v)))
 if not a.cont:
     settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=f"이 실행에 쓰인 값 전부 ({out.as_posix()})")  # 기록 옆에 그때의 설정을 남긴다
+
+
+def code_stamp() -> dict:
+    """지금 돌리는 코드가 git의 어느 커밋인지. 커밋하지 않고 고친 데가 있으면 dirty가 참이다 (그러면 그 커밋만으로는 같은 코드를 못 되찾는다)."""
+    here = Path(__file__).resolve().parent
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=here, capture_output=True, text=True, timeout=20, check=True).stdout.strip())
+        return {"commit": head, "dirty": dirty}
+    except Exception:
+        return {"commit": "", "dirty": False}  # git이 없거나 저장소가 아니다
+
+
+code = code_stamp()
+print("코드: " + (code["commit"][:7] + (" + 커밋하지 않은 고침" if code["dirty"] else "") if code["commit"] else "커밋을 알 수 없다 (git 저장소가 아니다)"), flush=True)
+if pause and pause.get("code") and pause["code"] != code:
+    print(f"주의: 멈추기 전에는 다른 코드로 돌았다 ({pause['code']['commit'][:7]}{' + 고침' if pause['code']['dirty'] else ''}). 규칙이 바뀌었으면 앞과 뒤가 다른 세상이다.", flush=True)
+with open(out / "code.jsonl", "a" if a.cont else "w", encoding="utf-8") as f:  # 시작하거나 이을 때마다 한 줄: 어느 턴부터 어느 코드로 돌았나
+    f.write(json.dumps({"step": pause["step"] if pause else 0, **code, "when": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False) + "\n")
 rec = None
 half = year // 2
 pieces = a.pieces or a.years == 0  # 끝없이 돌 때는 늘 조각으로 쌓는다
@@ -184,7 +204,7 @@ def save_point(done: int) -> None:
     gpu, life.gpu = life.gpu, None  # 그래픽카드의 것은 저장하지 않는다
     stats.flush()
     os.fsync(stats.fileno())
-    info = {"world": w, "life": life, "step": done, "acc": acc, "died_out": died_out, "rec": rec.state() if rec else None, "stats_offset": stats.tell(), "spawned_total": spawned_total}
+    info = {"world": w, "life": life, "step": done, "acc": acc, "died_out": died_out, "rec": rec.state() if rec else None, "stats_offset": stats.tell(), "spawned_total": spawned_total, "code": code}
     tmp = out / "pause.pkl.tmp"
     with open(tmp, "wb") as f:  # 다 쓴 다음에 이름을 바꾼다. 쓰는 중에 꺼져도 앞의 것이 남는다
         f.write(pickle.dumps(info))
