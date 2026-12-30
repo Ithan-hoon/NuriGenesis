@@ -115,6 +115,9 @@ public class WorldViewer : MonoBehaviour
     bool specTimed = false;      // 옮기기: 꺼짐 = 죽을 때만, 켜짐 = 시간으로도
     float specSince = 0f;        // 지금 주민을 따라가기 시작한 때
     int specLast = -1;           // 관전 카메라가 지금 따라가는 주민 (손으로 고른 주민으로 바뀌면 시간을 다시 잰다)
+    bool specOver = false;       // 주민이 하나도 없다: 멸망 화면을 띄운다
+    int genSeen = 0, genShown = -1;   // 이 세상에서 뷰어가 본 가장 깊은 세대 (멸망 화면에 적는다)
+    string genRoot = "";
     Vector2 pressAt;
 
     float zoom = 4f;         // 1 = 세계가 자세한 지도를 꼭 채움. 처음에는 가까이에서 본다.
@@ -578,14 +581,29 @@ public class WorldViewer : MonoBehaviour
             pos = k;
         }
         Show((int)pos);
+        TrackGen();
         Spectate();
     }
+
+    // 뷰어가 이 세상에서 본 가장 깊은 세대. 주민이 0인 장면에는 세대가 없으므로 그 앞에서 본 값을 쓴다
+    void TrackGen()
+    {
+        string root = IsPiece(path) ? WorldRoot(path) : path;
+        if (root != genRoot) { genRoot = root; genSeen = 0; genShown = -1; aliveStep = 0; }
+        if (shown == genShown && pieceAt == genPiece) return;
+        genShown = shown; genPiece = pieceAt;
+        for (int i = 0; i < now.n; i++) if (now.gen[i] > genSeen) genSeen = now.gen[i];
+        if (now.n > 0 && step > aliveStep) aliveStep = step;
+    }
+    int genPiece = -1;
+    int aliveStep = 0;   // 주민이 있던 장면 가운데 뷰어가 본 가장 늦은 턴 (멸망 화면의 "몇 해를 살았다")
 
     // 관전 카메라. 고르는 주민: 다 자란 주민 가운데 에너지가 가장 많은 주민 (다 자란 주민이 없으면 모두 가운데서), 또는 랜덤.
     // 따라가던 주민이 죽으면 그 자리에 SpecStay초 머문 뒤 다음 주민으로 옮긴다. specTimed가 켜져 있으면 SpecTurn초가 지나도 옮긴다
     void Spectate()
     {
-        if (!spectate || frameCount == 0) return;
+        if (!spectate || frameCount == 0) { specOver = false; return; }
+        if (now.n > 0) specOver = false;
         int skip = -1;   // 시간이 다 되어 옮길 때: 지금 따라가던 주민은 고르지 않는다
         if (selectedId >= 0 && now.index.ContainsKey(selectedId))
         {
@@ -600,6 +618,13 @@ public class WorldViewer : MonoBehaviour
             if (Time.unscaledTime - specGoneAt < SpecStay) return;
         }
         specGoneAt = -1f;
+        if (now.n == 0 && version >= 3)
+        {
+            // 멸망: 마지막 주민이 죽은 자리에 머문 뒤 카메라를 풀고 세계 전체를 보여 준다
+            if (!specOver) { specOver = true; zoom = 1f; center = new Vector2(0.5f, 0.5f); }
+            selectedId = -1; specLast = -1;
+            return;
+        }
         int pick = -1;
         if (specPick == 1)
         {
@@ -1616,6 +1641,29 @@ public class WorldViewer : MonoBehaviour
                     GUI.Label(new Rect(sx, sy, sw, 22f), T("따라가던 주민 #", "Resident #") + selectedId + T(" 은(는) 죽었다", " has died"));
                     if (GUI.Button(new Rect(sx, sy + 26f, 56f, 20f), T("확인", "OK"))) selectedId = -1;
                 }
+            }
+        }
+
+        // ---- 멸망 화면 (관전 카메라가 켜져 있고 주민이 하나도 없을 때): 세계 전체 위에 글
+        if (ready && spectate && specOver && now.n == 0)
+        {
+            var big = new GUIStyle(GUI.skin.label) { fontSize = 40, alignment = TextAnchor.MiddleCenter };
+            var mid = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
+            float cy = mainRect.center.y;
+            if (ev.type == EventType.Repaint) { Fill(mainRect, new Color(0f, 0f, 0f, 0.55f)); GUI.color = Color.white; }
+            GUI.Label(new Rect(mainRect.x, cy - 96f, mainRect.width, 56f), T("세상이 멸망하였습니다", "This world has ended"), big);
+            float lived = (float)(aliveStep > 0 ? aliveStep : step) / Mathf.Max(1, year);   // 멸망한 뒤에도 기록은 이어지므로 지금 턴이 아니라 마지막으로 주민이 있던 턴
+            string line = genSeen > 0 ? string.Format(T("{0:0.0}해를 살았고, {1}세대까지 이어졌습니다", "It lived {0:0.0} years and reached generation {1}"), lived, genSeen)
+                                      : string.Format(T("{0:0.0}해를 살았습니다", "It lived {0:0.0} years"), lived);
+            GUI.Label(new Rect(mainRect.x, cy - 30f, mainRect.width, 34f), line, mid);
+            GUI.Label(new Rect(mainRect.x, cy + 8f, mainRect.width, 34f), T("다음 세상을 기대하세요", "A new world will follow"), mid);
+            if (GUI.Button(new Rect(mainRect.center.x - 70f, cy + 64f, 140f, 34f), T("종료하기", "Quit")))
+            {
+#if UNITY_EDITOR
+                UnityEditor.EditorApplication.isPlaying = false;
+#else
+                Application.Quit();
+#endif
             }
         }
 
