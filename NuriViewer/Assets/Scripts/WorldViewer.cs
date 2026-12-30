@@ -30,6 +30,7 @@ public class WorldViewer : MonoBehaviour
 
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
+    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed";
     static bool english = false;   // 설정 메뉴에서 고른다
     static string T(string ko, string en) { return english ? en : ko; }
     const int FileHead = 4 + 5 * 4;
@@ -109,6 +110,11 @@ public class WorldViewer : MonoBehaviour
     bool spectate = false;       // 관전 카메라: 알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다
     float specGoneAt = -1f;      // 따라가던 주민이 사라진 것을 처음 본 때 (없으면 -1)
     const float SpecStay = 3f;   // 죽은 자리에 머무는 시간 (초)
+    const float SpecTurn = 300f; // 죽지 않아도 이만큼 따라갔으면 옮긴다 (초). specTimed가 켜져 있을 때만
+    int specPick = 0;            // 고르기: 0 = 에너지 (다 자란 주민 가운데 가장 많은 주민), 1 = 랜덤 (살아 있는 주민 가운데 아무나)
+    bool specTimed = false;      // 옮기기: 꺼짐 = 죽을 때만, 켜짐 = 시간으로도
+    float specSince = 0f;        // 지금 주민을 따라가기 시작한 때
+    int specLast = -1;           // 관전 카메라가 지금 따라가는 주민 (손으로 고른 주민으로 바뀌면 시간을 다시 잰다)
     Vector2 pressAt;
 
     float zoom = 4f;         // 1 = 세계가 자세한 지도를 꼭 채움. 처음에는 가까이에서 본다.
@@ -131,6 +137,8 @@ public class WorldViewer : MonoBehaviour
         path = PlayerPrefs.GetString(PrefKey, def);
         sampleMode = IsPiece(path) && InSamples(path);
         english = PlayerPrefs.GetInt(LangKey, Application.systemLanguage == SystemLanguage.Korean ? 0 : 1) == 1;   // 고른 적이 없으면 컴퓨터의 언어를 따른다 (한국어가 아니면 영어)
+        specPick = PlayerPrefs.GetInt(SpecPickKey, 0);
+        specTimed = PlayerPrefs.GetInt(SpecTimedKey, 0) == 1;
         font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 14);
         white = Texture2D.whiteTexture;
         disc = MakeDisc();
@@ -573,26 +581,48 @@ public class WorldViewer : MonoBehaviour
         Spectate();
     }
 
-    // 관전 카메라. 고르는 주민: 다 자란 주민 가운데 에너지가 가장 많은 주민 (다 자란 주민이 없으면 모두 가운데서).
-    // 따라가던 주민이 죽으면 그 자리에 SpecStay초 머문 뒤 다음 주민으로 옮긴다
+    // 관전 카메라. 고르는 주민: 다 자란 주민 가운데 에너지가 가장 많은 주민 (다 자란 주민이 없으면 모두 가운데서), 또는 랜덤.
+    // 따라가던 주민이 죽으면 그 자리에 SpecStay초 머문 뒤 다음 주민으로 옮긴다. specTimed가 켜져 있으면 SpecTurn초가 지나도 옮긴다
     void Spectate()
     {
         if (!spectate || frameCount == 0) return;
-        if (selectedId >= 0 && now.index.ContainsKey(selectedId)) { specGoneAt = -1f; return; }
-        if (selectedId >= 0)
+        int skip = -1;   // 시간이 다 되어 옮길 때: 지금 따라가던 주민은 고르지 않는다
+        if (selectedId >= 0 && now.index.ContainsKey(selectedId))
+        {
+            specGoneAt = -1f;
+            if (selectedId != specLast) { specLast = selectedId; specSince = Time.unscaledTime; }   // 손으로 다른 주민을 골랐다
+            if (!specTimed || Time.unscaledTime - specSince < SpecTurn || now.n < 2) return;
+            skip = selectedId;
+        }
+        else if (selectedId >= 0)
         {
             if (specGoneAt < 0f) specGoneAt = Time.unscaledTime;
             if (Time.unscaledTime - specGoneAt < SpecStay) return;
         }
         specGoneAt = -1f;
-        int pick = -1, best = -1;
-        bool pickAdult = false;
-        for (int i = 0; i < now.n; i++)
+        int pick = -1;
+        if (specPick == 1)
         {
-            bool adult = version < 21 || now.grown[i] / 255f >= reproGrown;
-            if (pick < 0 || (adult && !pickAdult) || (adult == pickAdult && now.energy[i] > best)) { pick = i; best = now.energy[i]; pickAdult = adult; }
+            // 랜덤: 살아 있는 주민 가운데 아무나
+            if (now.n > 0)
+            {
+                pick = UnityEngine.Random.Range(0, now.n);
+                if (now.id[pick] == skip) pick = (pick + 1) % now.n;
+            }
+        }
+        else
+        {
+            int best = -1;
+            bool pickAdult = false;
+            for (int i = 0; i < now.n; i++)
+            {
+                if (now.id[i] == skip) continue;
+                bool adult = version < 21 || now.grown[i] / 255f >= reproGrown;
+                if (pick < 0 || (adult && !pickAdult) || (adult == pickAdult && now.energy[i] > best)) { pick = i; best = now.energy[i]; pickAdult = adult; }
+            }
         }
         selectedId = pick >= 0 ? now.id[pick] : -1;
+        specLast = selectedId; specSince = Time.unscaledTime;
     }
 
     // 타임랩스: 조각마다 맨 앞 장면 하나씩을 모은 파일 (반 해에 한 장). 장면이 한 해의 앞 반의 것인지 뒤 반의 것인지로 철을 가른다
@@ -1687,7 +1717,7 @@ public class WorldViewer : MonoBehaviour
         GUI.enabled = true;
         if (showMenu)
         {
-            var mr = new Rect(Screen.width / 2f - 140f, Screen.height / 2f - 128f, 280f, 256f);
+            var mr = new Rect(Screen.width / 2f - 140f, Screen.height / 2f - 186f, 280f, 372f);
             Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.5f));
             Fill(mr, new Color(0.07f, 0.07f, 0.08f, 0.98f));
             Outline(mr, new Color(0.45f, 0.45f, 0.48f), 1f);
@@ -1700,7 +1730,19 @@ public class WorldViewer : MonoBehaviour
             if (GUI.Button(koR, "한국어")) { english = false; PlayerPrefs.SetInt(LangKey, 0); }
             if (GUI.Button(enR, "English")) { english = true; PlayerPrefs.SetInt(LangKey, 1); }
             if (ev.type == EventType.Repaint) Outline(english ? enR : koR, new Color(1f, 0.9f, 0.3f), 2f);
-            if (GUI.Button(new Rect(mr.x + 16f, my + 142f, mw, 30f), T("뷰어 끝내기", "Quit viewer")))
+            // 관전 카메라의 두 설정
+            float hw = mw / 2f - 3f, x1 = mr.x + 16f, x2 = mr.x + 16f + mw / 2f + 3f;
+            GUI.Label(new Rect(x1, my + 138f, mw, 22f), T("관전 카메라가 고르는 주민", "Spectator camera picks"));
+            var pe = new Rect(x1, my + 160f, hw, 30f); var pr = new Rect(x2, my + 160f, hw, 30f);
+            if (GUI.Button(pe, new GUIContent(T("에너지", "Energy"), T("다 자란 주민 가운데 에너지가 가장 많은 주민", "The adult with the most energy")))) { specPick = 0; PlayerPrefs.SetInt(SpecPickKey, 0); }
+            if (GUI.Button(pr, new GUIContent(T("랜덤", "Random"), T("살아 있는 주민 가운데 아무나", "Any living resident")))) { specPick = 1; PlayerPrefs.SetInt(SpecPickKey, 1); }
+            if (ev.type == EventType.Repaint) Outline(specPick == 1 ? pr : pe, new Color(1f, 0.9f, 0.3f), 2f);
+            GUI.Label(new Rect(x1, my + 196f, mw, 22f), T("관전 카메라가 옮기는 때", "Spectator camera moves on"));
+            var td = new Rect(x1, my + 218f, hw, 30f); var tt = new Rect(x2, my + 218f, hw, 30f);
+            if (GUI.Button(td, new GUIContent(T("죽을 때만", "On death"), T("따라가던 주민이 죽으면 3초 머문 뒤 옮긴다", "Stays 3 s after the resident dies, then moves on")))) { specTimed = false; PlayerPrefs.SetInt(SpecTimedKey, 0); }
+            if (GUI.Button(tt, new GUIContent(T("5분마다도", "Also every 5 min"), T("죽지 않아도 5분을 따라갔으면 다른 주민으로 옮긴다", "Also moves on after following one resident for 5 minutes")))) { specTimed = true; PlayerPrefs.SetInt(SpecTimedKey, 1); specSince = Time.unscaledTime; }
+            if (ev.type == EventType.Repaint) Outline(specTimed ? tt : td, new Color(1f, 0.9f, 0.3f), 2f);
+            if (GUI.Button(new Rect(mr.x + 16f, my + 258f, mw, 30f), T("뷰어 끝내기", "Quit viewer")))
             {
 #if UNITY_EDITOR
                 UnityEditor.EditorApplication.isPlaying = false;
@@ -1708,7 +1750,7 @@ public class WorldViewer : MonoBehaviour
                 Application.Quit();
 #endif
             }
-            if (GUI.Button(new Rect(mr.x + 16f, my + 178f, mw, 30f), T("닫기 (ESC)", "Close (ESC)"))) showMenu = false;
+            if (GUI.Button(new Rect(mr.x + 16f, my + 294f, mw, 30f), T("닫기 (ESC)", "Close (ESC)"))) showMenu = false;
         }
 
         // 마우스를 올린 버튼의 이름
