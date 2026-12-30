@@ -86,6 +86,7 @@ public class WorldViewer : MonoBehaviour
     Texture2D viewTex, heatTex, kindTex, terrainTex, white, disc;
     byte[] buf, packed = new byte[0], raw = new byte[0];
     Font font;
+    const int FontSize = 14;
 
     bool active = true;
     bool playing = true;
@@ -142,7 +143,8 @@ public class WorldViewer : MonoBehaviour
         english = PlayerPrefs.GetInt(LangKey, Application.systemLanguage == SystemLanguage.Korean ? 0 : 1) == 1;   // 고른 적이 없으면 컴퓨터의 언어를 따른다 (한국어가 아니면 영어)
         specPick = PlayerPrefs.GetInt(SpecPickKey, 0);
         specTimed = PlayerPrefs.GetInt(SpecTimedKey, 0) == 1;
-        font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 14);
+        // 글꼴: Pretendard (SIL Open Font License 1.1, Assets/Resources/Fonts 에 허락 글과 같이 있다). 컴퓨터에 깔린 글꼴은 쓰지 않는다
+        font = Resources.Load<Font>("Fonts/Pretendard-Regular");
         white = Texture2D.whiteTexture;
         disc = MakeDisc();
         MakeIcons();
@@ -1368,7 +1370,13 @@ public class WorldViewer : MonoBehaviour
         Event ev = Event.current;
         if (!active) return;
 
-        if (font != null) GUI.skin.font = font;
+        if (font != null)
+        {
+            // 글꼴 파일의 기본 크기와 상관없이 글씨 크기는 14로 맞춘다 (화면의 자리들이 이 크기에 맞춰져 있다)
+            var sk = GUI.skin;
+            sk.font = font;
+            sk.label.fontSize = sk.button.fontSize = sk.box.fontSize = sk.textField.fontSize = sk.toggle.fontSize = FontSize;
+        }
 
         const float pad = 8f, topH = 30f, timeH = 26f, sideFull = 432f, mmS = 200f;
         var panelCol = new Color(0.07f, 0.07f, 0.08f, 1f);
