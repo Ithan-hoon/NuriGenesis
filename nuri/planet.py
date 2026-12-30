@@ -29,6 +29,7 @@ class PlanetConfig:
     land_frac: float = 0.36  # 땅의 비율
     island: float = 0.0  # 본토 반대편 바다에 두는 섬의 반지름 (세계 너비에 대한 비율, 0이면 없음). 본토와 같은 위도.
     land_shift: float = 0.0  # 땅과 바다를 모양 그대로 남쪽으로 옮기는 거리 (세계 높이에 대한 비율, 0이면 그대로. 음수면 북쪽). 위도만 달라진다.
+    plant_seed: int = 0  # 식물의 번호: 씨가 퍼지고 변이하는 난수를 정한다. 0이면 세계의 번호에서 이어 쓴다 (전과 같다). 땅과 날씨는 달라지지 않는다.
     year: int = 4000  # 한 해의 스텝 수 (하루의 20배)
     day: int = 200  # 하루의 스텝 수 (낮과 밤이 반반). 0이면 밤낮이 없다
     night_light: float = 0.2  # 한밤의 밝기 (한낮이 1)
@@ -195,6 +196,8 @@ class Planet:
         self._cloud_a = fractal(rng, H, W, 1.9)
         self._cloud_b = fractal(rng, H, W, 1.7)
         self._temp_noise = fractal(rng, H, W, 2.3)
+        if getattr(cfg, "plant_seed", 0):  # 여기부터의 난수는 식물만 쓴다. 번호를 따로 주면 같은 땅과 날씨에서 식물의 운만 달라진다.
+            self.rng = np.random.default_rng(np.random.PCG64(cfg.plant_seed))
 
         # ── 상태 ────────────────────────────────────────
         self.water = np.zeros((H, W))  # 땅 위에 고이거나 흐르는 물
