@@ -30,8 +30,8 @@ public class WorldViewer : MonoBehaviour
 
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
-    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed";
-    static bool english = false;   // 설정 메뉴에서 고른다
+    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min";
+    static bool english = false;   // 설정 창에서 고른다
     static string T(string ko, string en) { return english ? en : ko; }
     const int FileHead = 4 + 5 * 4;
     int creatureSize = 16;
@@ -110,8 +110,8 @@ public class WorldViewer : MonoBehaviour
     int selectedId = -1;
     bool spectate = false;       // 관전 카메라: 알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다
     float specGoneAt = -1f;      // 따라가던 주민이 사라진 것을 처음 본 때 (없으면 -1)
-    const float SpecStay = 3f;   // 죽은 자리에 머무는 시간 (초)
-    const float SpecTurn = 300f; // 죽지 않아도 이만큼 따라갔으면 옮긴다 (초). specTimed가 켜져 있을 때만
+    float specStay = 3f;         // 죽은 자리에 머무는 시간 (초). 설정 창에서 바꾼다
+    float specTurnMin = 5f;      // 죽지 않아도 이만큼 따라갔으면 옮긴다 (분). specTimed가 켜져 있을 때만. 설정 창에서 바꾼다
     int specPick = 0;            // 고르기: 0 = 에너지 (다 자란 주민 가운데 가장 많은 주민), 1 = 랜덤 (살아 있는 주민 가운데 아무나)
     bool specTimed = false;      // 옮기기: 꺼짐 = 죽을 때만, 켜짐 = 시간으로도
     float specSince = 0f;        // 지금 주민을 따라가기 시작한 때
@@ -143,6 +143,8 @@ public class WorldViewer : MonoBehaviour
         english = PlayerPrefs.GetInt(LangKey, Application.systemLanguage == SystemLanguage.Korean ? 0 : 1) == 1;   // 고른 적이 없으면 컴퓨터의 언어를 따른다 (한국어가 아니면 영어)
         specPick = PlayerPrefs.GetInt(SpecPickKey, 0);
         specTimed = PlayerPrefs.GetInt(SpecTimedKey, 0) == 1;
+        specStay = Mathf.Clamp(PlayerPrefs.GetFloat(SpecStayKey, 3f), 0f, 10f);
+        specTurnMin = Mathf.Clamp(PlayerPrefs.GetFloat(SpecTurnKey, 5f), 1f, 30f);
         // 글꼴: Pretendard (SIL Open Font License 1.1, Assets/Resources/Fonts 에 허락 글과 같이 있다). 컴퓨터에 깔린 글꼴은 쓰지 않는다
         font = Resources.Load<Font>("Fonts/Pretendard-Regular");
         white = Texture2D.whiteTexture;
@@ -601,7 +603,7 @@ public class WorldViewer : MonoBehaviour
     int aliveStep = 0;   // 주민이 있던 장면 가운데 뷰어가 본 가장 늦은 턴 (멸망 화면의 "몇 해를 살았다")
 
     // 관전 카메라. 고르는 주민: 다 자란 주민 가운데 에너지가 가장 많은 주민 (다 자란 주민이 없으면 모두 가운데서), 또는 랜덤.
-    // 따라가던 주민이 죽으면 그 자리에 SpecStay초 머문 뒤 다음 주민으로 옮긴다. specTimed가 켜져 있으면 SpecTurn초가 지나도 옮긴다
+    // 따라가던 주민이 죽으면 그 자리에 specStay초 머문 뒤 다음 주민으로 옮긴다. specTimed가 켜져 있으면 specTurnMin분이 지나도 옮긴다
     void Spectate()
     {
         if (!spectate || frameCount == 0) { specOver = false; return; }
@@ -611,13 +613,13 @@ public class WorldViewer : MonoBehaviour
         {
             specGoneAt = -1f;
             if (selectedId != specLast) { specLast = selectedId; specSince = Time.unscaledTime; }   // 손으로 다른 주민을 골랐다
-            if (!specTimed || Time.unscaledTime - specSince < SpecTurn || now.n < 2) return;
+            if (!specTimed || Time.unscaledTime - specSince < specTurnMin * 60f || now.n < 2) return;
             skip = selectedId;
         }
         else if (selectedId >= 0)
         {
             if (specGoneAt < 0f) specGoneAt = Time.unscaledTime;
-            if (Time.unscaledTime - specGoneAt < SpecStay) return;
+            if (Time.unscaledTime - specGoneAt < specStay) return;
         }
         specGoneAt = -1f;
         if (now.n == 0 && version >= 3)
@@ -1351,7 +1353,8 @@ public class WorldViewer : MonoBehaviour
     }
 
     // ---- 배치 (뷰어 2판): 위 띠, 지도 (왼쪽 아래 미니맵, 오른쪽 아래 버튼이 떠 있다), 맨 아래 시간 줄. 주민을 고르면 오른쪽에 세로 칸이 열린다.
-    bool showHelp = false, showRuns = false, showMenu = false;
+    bool showHelp = false, showRuns = false, showMenu = false, showSettings = false;
+    bool Modal { get { return showMenu || showSettings; } }   // 메뉴나 설정 창이 떠 있다: 뒤의 것은 눌리지 않는다
     int runTab = 0;   // 기록 고르기에서 보고 있는 종류
     float mainW = 64f, mainH = 64f, cellPx = 1f;   // 자세한 지도의 크기와 한 칸의 픽셀 수
     Vector2 infoScroll;
@@ -1403,7 +1406,7 @@ public class WorldViewer : MonoBehaviour
 
         bool runsOpen = showRuns || fs == null;
         var popup = new Rect(mainRect.xMax - 468f, topH + 6f, 460f, runsOpen ? 250f : 640f);
-        bool overPopup = showMenu || ((runsOpen || showHelp) && popup.Contains(ev.mousePosition));
+        bool overPopup = Modal || ((runsOpen || showHelp) && popup.Contains(ev.mousePosition));
         var distRect = new Rect(mm.xMax + 12f, mm.y - 2f, Mathf.Max(360f, tools.x - mm.xMax - 24f), mmS + 4f);   // 미니맵과 버튼 사이를 꽉 채운다
         bool distOpen = ready && showDist && version >= 11;
         bool overFloat = ready && (mm.Contains(ev.mousePosition) || tools.Contains(ev.mousePosition) || (distOpen && distRect.Contains(ev.mousePosition)));
@@ -1418,14 +1421,15 @@ public class WorldViewer : MonoBehaviour
         // ---- 입력
         if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Escape)
         {
-            // ESC: 열린 창이 있으면 닫고, 없으면 설정 메뉴를 연다
-            if (showMenu) showMenu = false;
+            // ESC: 열린 창이 있으면 닫고, 없으면 메뉴를 연다. 설정 창에서는 메뉴로 돌아간다
+            if (showSettings) { showSettings = false; showMenu = true; }
+            else if (showMenu) showMenu = false;
             else if (showHelp || (showRuns && fs != null)) { showHelp = false; showRuns = false; }
             else showMenu = true;
             ev.Use();
         }
-        GUI.enabled = !showMenu;   // 설정 메뉴가 떠 있으면 뒤의 버튼은 눌리지 않는다
-        if (ev.type == EventType.KeyDown && GUIUtility.keyboardControl == 0 && !showMenu)
+        GUI.enabled = !Modal;   // 메뉴나 설정 창이 떠 있으면 뒤의 버튼은 눌리지 않는다
+        if (ev.type == EventType.KeyDown && GUIUtility.keyboardControl == 0 && !Modal)
         {
             if (ev.keyCode == KeyCode.Space) { playing = !playing; ev.Use(); }
             else if ((ev.keyCode == KeyCode.PageDown || ev.keyCode == KeyCode.PageUp) && IsPiece(path))
@@ -1607,7 +1611,7 @@ public class WorldViewer : MonoBehaviour
             if (IconButton(new Rect(bx + bs, by, bw, bh), IcStart, T("처음으로", "To start"), false)) { if (pieceAt > 0) SwitchPiece(pieceList[0]); pos = 0f; follow = false; }
             if (IconButton(new Rect(bx + 2f * bs, by, bw, bh), IcEnd, T("끝 따라가기 (돌고 있는 기록의 맨 끝을 본다)", "Follow the end (of a world still running)"), follow)) follow = !follow;
             if (version >= 11 && IconButton(new Rect(bx + 3f * bs, by, bw, bh), IcDist, T("분포 보기 (유전자마다 주민들이 어디에 몰려 있나)", "Distribution (where residents cluster, per gene)"), showDist)) showDist = !showDist;
-            if (distOpen) DrawDist(distRect, selIndex, !showMenu);
+            if (distOpen) DrawDist(distRect, selIndex, !Modal);
             else dragGene = -1;
             GUI.Label(new Rect(bx, by + 41f, 4f * bs, 22f), string.Format(T("빠르기: 초당 {0:0.#} 프레임", "Speed: {0:0.#} frames/s"), Mathf.Pow(2f, speedExp)));
             speedExp = GUI.HorizontalSlider(new Rect(bx, by + 64f, 4f * bs - 5f, 14f), speedExp, 0f, 10f);
@@ -1621,7 +1625,7 @@ public class WorldViewer : MonoBehaviour
                 if (!AnyFilter()) showDist = true;   // 잡아 둔 범위가 없으면 분포 창을 연다
                 else filterOn = !filterOn;
             }
-            if (IconButton(new Rect(bx + 3f * bs, by + 132f, bw, bh), IcGear, T("설정 (ESC)", "Settings (ESC)"), false)) showMenu = true;
+            if (IconButton(new Rect(bx + 3f * bs, by + 132f, bw, bh), IcGear, T("메뉴 (ESC)", "Menu (ESC)"), false)) showMenu = true;
 
             // ---- 지도 오른쪽: 고른 주민 (골랐을 때만 열린다). 위는 뇌, 아래는 나머지.
             if (sideW > 0f)
@@ -1733,7 +1737,7 @@ public class WorldViewer : MonoBehaviour
             GUILayout.BeginArea(new Rect(popup.x + 8f, popup.y + 6f, popup.width - 16f, popup.height - 12f));
             if (english)
             {
-                GUILayout.Label("Controls\nSpace = play / pause,  ← → = one frame\nWheel = zoom,  drag = move,  click the minimap = go there\nClick a resident = follow it (its panel opens on the right)\n1~4 = change the view,  ESC = settings");
+                GUILayout.Label("Controls\nSpace = play / pause,  ← → = one frame\nWheel = zoom,  drag = move,  click the minimap = go there\nClick a resident = follow it (its panel opens on the right)\n1~4 = change the view,  ESC = menu (settings are inside)\nTarget button (top right) = spectator camera: picks a resident to follow and moves on when it dies");
                 GUILayout.Space(6f);
                 if (mode == 0)
                     GUILayout.Label("View now: Look\nGreen = plants, sand = dry ground, brown = wet soil,\ngray = rock, blue = rivers and lakes, white = snow and ice");
@@ -1750,7 +1754,7 @@ public class WorldViewer : MonoBehaviour
             }
             else
             {
-                GUILayout.Label("조작\n스페이스 = 재생·정지,  ← → = 한 프레임씩\n휠 = 확대·축소,  끌기 = 이동,  미니맵 누르기 = 그 자리로\n주민 누르기 = 따라가기 (오른쪽에 그 주민의 칸이 열린다)\n1~4 = 보기 바꾸기,  ESC = 설정");
+                GUILayout.Label("조작\n스페이스 = 재생·정지,  ← → = 한 프레임씩\n휠 = 확대·축소,  끌기 = 이동,  미니맵 누르기 = 그 자리로\n주민 누르기 = 따라가기 (오른쪽에 그 주민의 칸이 열린다)\n1~4 = 보기 바꾸기,  ESC = 메뉴 (설정은 그 안에)\n과녁 단추 (오른쪽 위) = 관전 카메라: 알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다");
                 GUILayout.Space(6f);
                 if (mode == 0)
                     GUILayout.Label("지금 보기: 모습\n초록 = 식물, 모래색 = 메마른 땅, 갈색 = 젖은 흙,\n회색 = 바위, 파랑 = 강과 호수, 흰색 = 눈과 얼음");
@@ -1769,36 +1773,21 @@ public class WorldViewer : MonoBehaviour
             if (GUI.Button(new Rect(popup.xMax - 60f, popup.y + 6f, 52f, 20f), T("닫기", "Close"))) showHelp = false;
         }
 
-        // ---- 설정 메뉴 (ESC 또는 톱니 버튼): 화면 가운데
+        // ---- 메뉴 (ESC 또는 톱니 버튼): 화면 가운데. 설정들은 따로 "설정" 창에 모은다
         GUI.enabled = true;
+        var dimCol = new Color(0f, 0f, 0f, 0.5f); var winCol = new Color(0.07f, 0.07f, 0.08f, 0.98f); var edgeCol = new Color(0.45f, 0.45f, 0.48f); var onCol = new Color(1f, 0.9f, 0.3f);
         if (showMenu)
         {
-            var mr = new Rect(Screen.width / 2f - 140f, Screen.height / 2f - 186f, 280f, 372f);
-            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.5f));
-            Fill(mr, new Color(0.07f, 0.07f, 0.08f, 0.98f));
-            Outline(mr, new Color(0.45f, 0.45f, 0.48f), 1f);
-            Head(mr.x + 16f, mr.y + 10f, T("설정", "Settings"));
+            var mr = new Rect(Screen.width / 2f - 140f, Screen.height / 2f - 115f, 280f, 230f);
+            Fill(new Rect(0, 0, Screen.width, Screen.height), dimCol);
+            Fill(mr, winCol);
+            Outline(mr, edgeCol, 1f);
+            Head(mr.x + 16f, mr.y + 10f, T("메뉴", "Menu"));
             float my = mr.y + 40f, mw = mr.width - 32f;
             if (GUI.Button(new Rect(mr.x + 16f, my, mw, 30f), T("기록 고르기", "Pick a recording"))) { showMenu = false; showHelp = false; showRuns = true; FindRuns(); if (fs != null) runTab = RunKind(path); }
             if (GUI.Button(new Rect(mr.x + 16f, my + 36f, mw, 30f), T("설명", "Help"))) { showMenu = false; showRuns = false; showHelp = true; }
-            GUI.Label(new Rect(mr.x + 16f, my + 78f, mw, 22f), T("말", "Language"));
-            var koR = new Rect(mr.x + 16f, my + 100f, mw / 2f - 3f, 30f); var enR = new Rect(mr.x + 16f + mw / 2f + 3f, my + 100f, mw / 2f - 3f, 30f);
-            if (GUI.Button(koR, "한국어")) { english = false; PlayerPrefs.SetInt(LangKey, 0); }
-            if (GUI.Button(enR, "English")) { english = true; PlayerPrefs.SetInt(LangKey, 1); }
-            if (ev.type == EventType.Repaint) Outline(english ? enR : koR, new Color(1f, 0.9f, 0.3f), 2f);
-            // 관전 카메라의 두 설정
-            float hw = mw / 2f - 3f, x1 = mr.x + 16f, x2 = mr.x + 16f + mw / 2f + 3f;
-            GUI.Label(new Rect(x1, my + 138f, mw, 22f), T("관전 카메라가 고르는 주민", "Spectator camera picks"));
-            var pe = new Rect(x1, my + 160f, hw, 30f); var pr = new Rect(x2, my + 160f, hw, 30f);
-            if (GUI.Button(pe, new GUIContent(T("에너지", "Energy"), T("다 자란 주민 가운데 에너지가 가장 많은 주민", "The adult with the most energy")))) { specPick = 0; PlayerPrefs.SetInt(SpecPickKey, 0); }
-            if (GUI.Button(pr, new GUIContent(T("랜덤", "Random"), T("살아 있는 주민 가운데 아무나", "Any living resident")))) { specPick = 1; PlayerPrefs.SetInt(SpecPickKey, 1); }
-            if (ev.type == EventType.Repaint) Outline(specPick == 1 ? pr : pe, new Color(1f, 0.9f, 0.3f), 2f);
-            GUI.Label(new Rect(x1, my + 196f, mw, 22f), T("관전 카메라가 옮기는 때", "Spectator camera moves on"));
-            var td = new Rect(x1, my + 218f, hw, 30f); var tt = new Rect(x2, my + 218f, hw, 30f);
-            if (GUI.Button(td, new GUIContent(T("죽을 때만", "On death"), T("따라가던 주민이 죽으면 3초 머문 뒤 옮긴다", "Stays 3 s after the resident dies, then moves on")))) { specTimed = false; PlayerPrefs.SetInt(SpecTimedKey, 0); }
-            if (GUI.Button(tt, new GUIContent(T("5분마다도", "Also every 5 min"), T("죽지 않아도 5분을 따라갔으면 다른 주민으로 옮긴다", "Also moves on after following one resident for 5 minutes")))) { specTimed = true; PlayerPrefs.SetInt(SpecTimedKey, 1); specSince = Time.unscaledTime; }
-            if (ev.type == EventType.Repaint) Outline(specTimed ? tt : td, new Color(1f, 0.9f, 0.3f), 2f);
-            if (GUI.Button(new Rect(mr.x + 16f, my + 258f, mw, 30f), T("뷰어 끝내기", "Quit viewer")))
+            if (GUI.Button(new Rect(mr.x + 16f, my + 72f, mw, 30f), T("설정", "Settings"))) { showMenu = false; showSettings = true; }
+            if (GUI.Button(new Rect(mr.x + 16f, my + 108f, mw, 30f), T("뷰어 끝내기", "Quit viewer")))
             {
 #if UNITY_EDITOR
                 UnityEditor.EditorApplication.isPlaying = false;
@@ -1806,7 +1795,50 @@ public class WorldViewer : MonoBehaviour
                 Application.Quit();
 #endif
             }
-            if (GUI.Button(new Rect(mr.x + 16f, my + 294f, mw, 30f), T("닫기 (ESC)", "Close (ESC)"))) showMenu = false;
+            if (GUI.Button(new Rect(mr.x + 16f, my + 144f, mw, 30f), T("닫기 (ESC)", "Close (ESC)"))) showMenu = false;
+        }
+
+        // ---- 설정 창 (메뉴의 "설정"): 설정들만 모아 놓는다. 세상의 설정 (TOML)도 나중에 여기에
+        if (showSettings)
+        {
+            var sr = new Rect(Screen.width / 2f - 190f, Screen.height / 2f - 200f, 380f, 400f);
+            Fill(new Rect(0, 0, Screen.width, Screen.height), dimCol);
+            Fill(sr, winCol);
+            Outline(sr, edgeCol, 1f);
+            Head(sr.x + 16f, sr.y + 10f, T("설정", "Settings"));
+            float x1 = sr.x + 16f, y0 = sr.y + 40f, sw = sr.width - 32f, hw = sw / 2f - 3f, x2 = x1 + sw / 2f + 3f;
+
+            GUI.Label(new Rect(x1, y0, sw, 22f), T("말", "Language"));
+            var koR = new Rect(x1, y0 + 22f, hw, 30f); var enR = new Rect(x2, y0 + 22f, hw, 30f);
+            if (GUI.Button(koR, "한국어")) { english = false; PlayerPrefs.SetInt(LangKey, 0); }
+            if (GUI.Button(enR, "English")) { english = true; PlayerPrefs.SetInt(LangKey, 1); }
+            if (ev.type == EventType.Repaint) Outline(english ? enR : koR, onCol, 2f);
+
+            Head(x1, y0 + 66f, T("관전 카메라", "Spectator camera"));
+            GUI.Label(new Rect(x1, y0 + 92f, sw, 22f), T("고르는 주민", "Picks"));
+            var pe = new Rect(x1, y0 + 114f, hw, 30f); var pr = new Rect(x2, y0 + 114f, hw, 30f);
+            if (GUI.Button(pe, new GUIContent(T("에너지", "Energy"), T("다 자란 주민 가운데 에너지가 가장 많은 주민", "The adult with the most energy")))) { specPick = 0; PlayerPrefs.SetInt(SpecPickKey, 0); }
+            if (GUI.Button(pr, new GUIContent(T("랜덤", "Random"), T("살아 있는 주민 가운데 아무나", "Any living resident")))) { specPick = 1; PlayerPrefs.SetInt(SpecPickKey, 1); }
+            if (ev.type == EventType.Repaint) Outline(specPick == 1 ? pr : pe, onCol, 2f);
+
+            GUI.Label(new Rect(x1, y0 + 150f, sw, 22f), T("옮기는 때", "Moves on"));
+            var td = new Rect(x1, y0 + 172f, hw, 30f); var tt = new Rect(x2, y0 + 172f, hw, 30f);
+            if (GUI.Button(td, new GUIContent(T("죽을 때만", "On death"), T("따라가던 주민이 죽으면 잠깐 머문 뒤 옮긴다", "Stays a moment after the resident dies, then moves on")))) { specTimed = false; PlayerPrefs.SetInt(SpecTimedKey, 0); }
+            if (GUI.Button(tt, new GUIContent(T("시간으로도", "Also by time"), T("죽지 않아도 아래의 시간을 따라갔으면 다른 주민으로 옮긴다", "Also moves on after following one resident for the time below")))) { specTimed = true; PlayerPrefs.SetInt(SpecTimedKey, 1); specSince = Time.unscaledTime; }
+            if (ev.type == EventType.Repaint) Outline(specTimed ? tt : td, onCol, 2f);
+
+            // 숫자 둘: 막대로 바꾼다 (머무는 시간은 0.5초 단위, 따라가는 시간은 1분 단위)
+            GUI.Label(new Rect(x1, y0 + 210f, sw, 22f), string.Format(T("죽은 자리에 머무는 시간: {0:0.#}초", "Stay where it died: {0:0.#} s"), specStay));
+            float ns = Mathf.Round(GUI.HorizontalSlider(new Rect(x1, y0 + 236f, sw, 14f), specStay, 0f, 10f) * 2f) / 2f;
+            if (ns != specStay) { specStay = ns; PlayerPrefs.SetFloat(SpecStayKey, ns); }
+            GUI.color = specTimed ? Color.white : new Color(1f, 1f, 1f, 0.45f);   // "죽을 때만"이면 쓰이지 않는 값이라 흐리게
+            GUI.Label(new Rect(x1, y0 + 258f, sw, 22f), string.Format(T("한 주민을 따라가는 시간: {0:0}분", "Follow one resident for: {0:0} min"), specTurnMin));
+            float nt = Mathf.Round(GUI.HorizontalSlider(new Rect(x1, y0 + 284f, sw, 14f), specTurnMin, 1f, 30f));
+            if (nt != specTurnMin) { specTurnMin = nt; PlayerPrefs.SetFloat(SpecTurnKey, nt); specSince = Time.unscaledTime; }
+            GUI.color = Color.white;
+
+            if (GUI.Button(new Rect(x1, y0 + 314f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
+            if (GUI.Button(new Rect(x2, y0 + 314f, hw, 30f), T("닫기", "Close"))) showSettings = false;
         }
 
         // 마우스를 올린 버튼의 이름
