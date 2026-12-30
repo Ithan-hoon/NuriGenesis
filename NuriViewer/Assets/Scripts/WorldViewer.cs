@@ -106,6 +106,9 @@ public class WorldViewer : MonoBehaviour
     Crowd now = new Crowd(), next = new Crowd();
     bool hasNext;
     int selectedId = -1;
+    bool spectate = false;       // 관전 카메라: 알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다
+    float specGoneAt = -1f;      // 따라가던 주민이 사라진 것을 처음 본 때 (없으면 -1)
+    const float SpecStay = 3f;   // 죽은 자리에 머무는 시간 (초)
     Vector2 pressAt;
 
     float zoom = 4f;         // 1 = 세계가 자세한 지도를 꼭 채움. 처음에는 가까이에서 본다.
@@ -567,6 +570,29 @@ public class WorldViewer : MonoBehaviour
             pos = k;
         }
         Show((int)pos);
+        Spectate();
+    }
+
+    // 관전 카메라. 고르는 주민: 다 자란 주민 가운데 에너지가 가장 많은 주민 (다 자란 주민이 없으면 모두 가운데서).
+    // 따라가던 주민이 죽으면 그 자리에 SpecStay초 머문 뒤 다음 주민으로 옮긴다
+    void Spectate()
+    {
+        if (!spectate || frameCount == 0) return;
+        if (selectedId >= 0 && now.index.ContainsKey(selectedId)) { specGoneAt = -1f; return; }
+        if (selectedId >= 0)
+        {
+            if (specGoneAt < 0f) specGoneAt = Time.unscaledTime;
+            if (Time.unscaledTime - specGoneAt < SpecStay) return;
+        }
+        specGoneAt = -1f;
+        int pick = -1, best = -1;
+        bool pickAdult = false;
+        for (int i = 0; i < now.n; i++)
+        {
+            bool adult = version < 21 || now.grown[i] / 255f >= reproGrown;
+            if (pick < 0 || (adult && !pickAdult) || (adult == pickAdult && now.energy[i] > best)) { pick = i; best = now.energy[i]; pickAdult = adult; }
+        }
+        selectedId = pick >= 0 ? now.id[pick] : -1;
     }
 
     // 타임랩스: 조각마다 맨 앞 장면 하나씩을 모은 파일 (반 해에 한 장). 장면이 한 해의 앞 반의 것인지 뒤 반의 것인지로 철을 가른다
@@ -1071,7 +1097,7 @@ public class WorldViewer : MonoBehaviour
 
     // ---- 아이콘: 그림 파일 없이 코드로 그린다 (0~1 좌표에서 칠할 곳을 알려 주는 식을 받는다)
     Texture2D[] icons;
-    const int IcPlay = 0, IcPause = 1, IcStart = 2, IcEnd = 3, IcLook = 4, IcHeat = 5, IcLeaf = 6, IcHill = 7, IcWhole = 8, IcNear = 9, IcBody = 10, IcMoon = 11, IcDist = 12, IcFilter = 13, IcGear = 14;
+    const int IcPlay = 0, IcPause = 1, IcStart = 2, IcEnd = 3, IcLook = 4, IcHeat = 5, IcLeaf = 6, IcHill = 7, IcWhole = 8, IcNear = 9, IcBody = 10, IcMoon = 11, IcDist = 12, IcFilter = 13, IcGear = 14, IcCam = 15;
 
     static Texture2D MakeIcon(Func<float, float, bool> inside)
     {
@@ -1098,7 +1124,7 @@ public class WorldViewer : MonoBehaviour
 
     void MakeIcons()
     {
-        icons = new Texture2D[15];
+        icons = new Texture2D[16];
         icons[IcFilter] = MakeIcon((x, y) => (y > 0.2f && y < 0.56f && Mathf.Abs(x - 0.5f) < 0.06f + 0.28f * (0.56f - y) / 0.36f) || (y >= 0.56f && y < 0.82f && Mathf.Abs(x - 0.5f) < 0.06f));
         icons[IcGear] = MakeIcon((x, y) =>
         {
@@ -1138,6 +1164,14 @@ public class WorldViewer : MonoBehaviour
         });
         icons[IcBody] = MakeIcon((x, y) => D(x, y, 0.5f, 0.52f) < 0.32f && D(x, y, 0.38f, 0.42f) > 0.08f && D(x, y, 0.62f, 0.42f) > 0.08f);
         icons[IcMoon] = MakeIcon((x, y) => D(x, y, 0.48f, 0.5f) < 0.32f && D(x, y, 0.62f, 0.4f) > 0.28f);
+        icons[IcCam] = MakeIcon((x, y) =>
+        {
+            // 과녁: 고리, 가운데 점, 네 쪽의 눈금
+            float d = D(x, y, 0.5f, 0.5f), ax = Mathf.Abs(x - 0.5f), ay = Mathf.Abs(y - 0.5f);
+            bool ring = d < 0.3f && d > 0.22f, dot = d < 0.08f;
+            bool tick = (ax < 0.04f && ay > 0.3f && ay < 0.42f) || (ay < 0.04f && ax > 0.3f && ax < 0.42f);
+            return ring || dot || tick;
+        });
     }
 
     // 아이콘 버튼. 켜진 것은 노란 테두리. 마우스를 올리면 이름이 뜬다.
@@ -1256,6 +1290,7 @@ public class WorldViewer : MonoBehaviour
             if (d < best) { best = d; pick = now.id[i]; }
         }
         selectedId = pick;
+        if (pick < 0) spectate = false;   // 빈 곳을 누르면 관전 카메라도 끈다
     }
 
     // ---- 배치 (뷰어 2판): 위 띠, 지도 (왼쪽 아래 미니맵, 오른쪽 아래 버튼이 떠 있다), 맨 아래 시간 줄. 주민을 고르면 오른쪽에 세로 칸이 열린다.
@@ -1357,7 +1392,7 @@ public class WorldViewer : MonoBehaviour
             }
             else if (ev.type == EventType.MouseDrag && ev.button == 0)
             {
-                selectedId = -1;   // 끌면 따라가기를 놓는다
+                selectedId = -1; spectate = false;   // 끌면 따라가기를 놓는다 (관전 카메라도 끈다)
                 center.x = Mathf.Repeat(center.x - ev.delta.x / (cellPx * width), 1f);
                 center.y = Mathf.Repeat(center.y + ev.delta.y / (cellPx * height), 1f);
                 ev.Use();
@@ -1371,7 +1406,7 @@ public class WorldViewer : MonoBehaviour
         // 미니맵을 누르거나 끌면 그 자리로 간다
         if (ready && mm.Contains(ev.mousePosition) && !overPopup && dragGene < 0 && ev.button == 0 && (ev.type == EventType.MouseDown || ev.type == EventType.MouseDrag))
         {
-            selectedId = -1;
+            selectedId = -1; spectate = false;
             center = new Vector2(Mathf.Clamp01((ev.mousePosition.x - mm.x) / mmS), 1f - Mathf.Clamp01((ev.mousePosition.y - mm.y) / mmS));
             ev.Use();
         }
@@ -1415,12 +1450,17 @@ public class WorldViewer : MonoBehaviour
         else GUILayout.Label(T("누리 — 세계", "Nuri — world"), GUILayout.ExpandWidth(false));
         GUILayout.FlexibleSpace();
         if (fs != null) GUILayout.Label(RunName(path), GUILayout.ExpandWidth(false));
-        GUILayout.Space(84f);   // 전체 보기, 가까이 버튼의 자리
+        GUILayout.Space(122f);   // 관전 카메라, 전체 보기, 가까이 버튼의 자리
         GUILayout.EndHorizontal();
         GUILayout.EndArea();
         if (ready)
         {
-            if (IconButton(new Rect(Screen.width - pad - 72f, 2f, 34f, 26f), IcWhole, T("전체 보기", "Whole world"), false)) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; }
+            if (version >= 3 && IconButton(new Rect(Screen.width - pad - 110f, 2f, 34f, 26f), IcCam, T("관전 카메라 (알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다)", "Spectator camera (picks a resident to follow, moves on when it dies)"), spectate))
+            {
+                spectate = !spectate; specGoneAt = -1f;
+                if (spectate && !now.index.ContainsKey(selectedId)) selectedId = -1;   // 죽은 주민을 붙들고 있었으면 바로 새로 고른다
+            }
+            if (IconButton(new Rect(Screen.width - pad - 72f, 2f, 34f, 26f), IcWhole, T("전체 보기", "Whole world"), false)) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; spectate = false; }
             if (IconButton(new Rect(Screen.width - pad - 34f, 2f, 34f, 26f), IcNear, T("가까이", "Zoom in"), false)) zoom = Mathf.Max(zoom, 6f);
         }
 
@@ -1527,7 +1567,7 @@ public class WorldViewer : MonoBehaviour
                 if (selIndex >= 0)
                 {
                     GUI.Label(new Rect(sx, sy, 300f, 22f), T("주민 #", "Resident #") + now.id[selIndex] + T("   세대 ", "   gen ") + now.gen[selIndex] + (version >= 21 ? (now.grown[selIndex] / 255f < reproGrown ? T("   미성년", "   juvenile") : T("   성체", "   adult")) : ""));
-                    if (GUI.Button(new Rect(sx + sw - 56f, sy, 56f, 20f), T("놓기", "Release"))) selectedId = -1;
+                    if (GUI.Button(new Rect(sx + sw - 56f, sy, 56f, 20f), T("놓기", "Release"))) { selectedId = -1; spectate = false; }
                     // 뇌 (시각·신경망·행동·기억·후각), 그 아래 막대들. 창이 낮으면 세로로 굴린다.
                     float contentH = (version >= 8 ? BrainH + 8f : 0f) + (version >= 11 ? StatsH : 30f);
                     var view = new Rect(mainRect.xMax + 2f, sy + 28f, sideW - 2f, mainRect.yMax - sy - 28f);
