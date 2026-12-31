@@ -602,6 +602,7 @@ public class WorldViewer : MonoBehaviour
         }
         Show((int)pos);
         TrackGen();
+        WatchEnd();
         Spectate();
     }
 
@@ -622,14 +623,8 @@ public class WorldViewer : MonoBehaviour
     // 따라가던 주민이 죽으면 그 자리에 specStay초 머문 뒤 다음 주민으로 옮긴다. specTimed가 켜져 있으면 specTurnMin분이 지나도 옮긴다
     void Spectate()
     {
-        if (!spectate || frameCount == 0) { specOver = false; overPhase = 0; return; }
-        if (overPhase >= 2)
-        {
-            // 멸망 뒤의 타임랩스: 주민을 고르지 않고 세계 전체를 보여 준다. 다른 기록을 열었으면 흐름을 놓는다
-            if (path == overLapse) { selectedId = -1; return; }
-            overPhase = 0; specOver = false;
-        }
-        if (now.n > 0) { specOver = false; overPhase = 0; }
+        if (!spectate || frameCount == 0) return;
+        if (overPhase >= 2) { selectedId = -1; return; }   // 멸망 뒤의 타임랩스: 주민을 고르지 않고 세계 전체를 보여 준다
         int skip = -1;   // 시간이 다 되어 옮길 때: 지금 따라가던 주민은 고르지 않는다
         if (selectedId >= 0 && now.index.ContainsKey(selectedId))
         {
@@ -644,19 +639,7 @@ public class WorldViewer : MonoBehaviour
             if (Time.unscaledTime - specGoneAt < specStay) return;
         }
         specGoneAt = -1f;
-        if (now.n == 0 && version >= 3 && !IsLapse)
-        {
-            // 멸망: 마지막 주민이 죽은 자리에 머문 뒤 카메라를 풀고 세계 전체를 보여 준다
-            if (!specOver)
-            {
-                specOver = true; overPhase = 1; overAt = Time.unscaledTime; zoom = 1f; center = new Vector2(0.5f, 0.5f);
-                // 멸망 글에 적을 값은 여기서 한 번만 정한다 (그 뒤 무엇을 틀어도 바뀌지 않는다)
-                overLived = LivedYears(); overGen = genSeen;
-            }
-            selectedId = -1; specLast = -1;
-            if (overPhase == 1 && Time.unscaledTime - overAt >= overWait) StartOverLapse();
-            return;
-        }
+        if (now.n == 0) { selectedId = -1; specLast = -1; return; }   // 주민이 없다: 마지막 주민이 죽은 자리에 머문 뒤 카메라를 푼다 (멸망 글은 WatchEnd가 띄운다)
         int pick = -1;
         if (specPick == 1)
         {
@@ -682,11 +665,38 @@ public class WorldViewer : MonoBehaviour
         specLast = selectedId; specSince = Time.unscaledTime;
     }
 
+    // 멸망을 본다 (관전 카메라가 꺼져 있어도): 주민이 있던 기록에서 주민이 하나도 없는 장면에 닿으면 멸망 글을 띄우고,
+    // 얼마 뒤 그 세상의 타임랩스를 뒤에서 튼다. 주민이 다시 있는 장면으로 가거나 다른 기록을 열면 놓는다
+    string noEndPath = "";   // 주민이 한 번도 없던 기록 (식물만 키운 기록 등): 멸망으로 치지 않는다
+    void WatchEnd()
+    {
+        if (frameCount == 0) return;
+        if (overPhase >= 2)
+        {
+            if (path == overLapse) return;
+            overPhase = 0; specOver = false;   // 다른 기록을 열었다
+        }
+        if (now.n > 0 || version < 3 || IsLapse || shown < 0) { specOver = false; overPhase = 0; return; }
+        if (spectate && selectedId >= 0) return;   // 관전 카메라가 마지막 주민이 죽은 자리에 머무는 중
+        if (!specOver)
+        {
+            if (path == noEndPath) return;
+            bool any;
+            float lived = LivedYears(out any);
+            if (!any && aliveStep <= 0) { noEndPath = path; return; }
+            // 멸망 글에 적을 값은 여기서 한 번만 정한다 (그 뒤 무엇을 틀어도 바뀌지 않는다)
+            specOver = true; overPhase = 1; overAt = Time.unscaledTime; zoom = 1f; center = new Vector2(0.5f, 0.5f);
+            overLived = lived; overGen = genSeen;
+        }
+        if (overPhase == 1 && Time.unscaledTime - overAt >= overWait) StartOverLapse();
+    }
+
     // 이 세상이 산 해: 세계가 시작한 때부터 마지막 주민이 있던 장면까지. 왼쪽 위의 해와 같은 법으로 센다 (사용자: 식물만 키운 해도 같이 센다).
     //   마지막 주민이 있던 턴은 지금 연 기록을 뒤에서부터 훑어 찾는다 (뷰어가 그 장면을 보았는지와 상관없게). 못 찾으면 뷰어가 본 값을 쓴다.
-    float LivedYears()
+    float LivedYears(out bool any)
     {
         int last = aliveStep > 0 ? aliveStep : step;
+        any = false;
         try
         {
             var four = new byte[4];
@@ -695,7 +705,7 @@ public class WorldViewer : MonoBehaviour
                 if (crowdAt[i] < 0) continue;
                 fs.Seek(crowdAt[i], SeekOrigin.Begin);
                 ReadFully(four, 4);
-                if (BitConverter.ToInt32(four, 0) > 0) { if (stepOf[i] > aliveStep) last = stepOf[i]; break; }
+                if (BitConverter.ToInt32(four, 0) > 0) { any = true; if (stepOf[i] > aliveStep) last = stepOf[i]; break; }
             }
         }
         catch (Exception) { }
@@ -1740,8 +1750,8 @@ public class WorldViewer : MonoBehaviour
             }
         }
 
-        // ---- 멸망 화면 (관전 카메라가 켜져 있고 주민이 하나도 없을 때): 세계 전체 위에 글
-        if (ready && spectate && overPhase == 2)
+        // ---- 멸망 화면 (주민이 하나도 없을 때. 관전 카메라가 꺼져 있어도 뜬다): 세계 전체 위에 글
+        if (ready && overPhase == 2)
         {
             // 타임랩스를 트는 동안: 아래쪽에 무엇을 보고 있는지 한 줄
             var cap = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
@@ -1750,7 +1760,7 @@ public class WorldViewer : MonoBehaviour
             GUI.Label(cr, string.Format(T("이 세상의 타임랩스 · {0:0.0}해", "Timelapse of this world · year {0:0.0}"), (float)step / Mathf.Max(1, year)), cap);
         }
         // 멸망 글은 다음 일이 정해질 때까지 내내 떠 있다 (사용자). 타임랩스가 뒤에서 도는 동안에는 지도가 보이게 위쪽으로 올리고 글 뒤만 어둡게 한다
-        if (ready && spectate && (overPhase >= 2 && path == overLapse || overPhase < 2 && specOver && now.n == 0))
+        if (ready && (overPhase >= 2 && path == overLapse || overPhase < 2 && specOver && now.n == 0))
         {
             var big = new GUIStyle(GUI.skin.label) { fontSize = 40, alignment = TextAnchor.MiddleCenter };
             var mid = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
