@@ -123,7 +123,7 @@ public class WorldViewer : MonoBehaviour
     float lapseFps = 8f;         // 멸망 뒤 타임랩스의 빠르기 (초당 장면 수, 한 장면이 반 해). 설정 창에서 바꾼다
     bool lapseLoop = false;      // 멸망 뒤 타임랩스: 꺼짐 = 한 번 틀고 마지막 장면에 멈춤, 켜짐 = 되풀이
     string overLapse = "";       // 틀고 있는 타임랩스 파일 (못 틀었으면 멸망 글에 머무는 기록)
-    float overLived = 0f; int overGen = 0;   // 멸망 글에 적을 산 해와 세대 (타임랩스로 넘어가면 세어 둔 값이 지워지므로 붙들어 둔다)
+    float overLived = 0f; int overGen = 0;   // 멸망 글에 적을 산 해 (세계가 시작한 때부터, 왼쪽 위와 같게)와 세대. 멸망 글이 처음 뜰 때 한 번 정한다
     int genSeen = 0, genShown = -1;   // 이 세상에서 뷰어가 본 가장 깊은 세대 (멸망 화면에 적는다)
     string genRoot = "";
     Vector2 pressAt;
@@ -644,10 +644,15 @@ public class WorldViewer : MonoBehaviour
             if (Time.unscaledTime - specGoneAt < specStay) return;
         }
         specGoneAt = -1f;
-        if (now.n == 0 && version >= 3)
+        if (now.n == 0 && version >= 3 && !IsLapse)
         {
             // 멸망: 마지막 주민이 죽은 자리에 머문 뒤 카메라를 풀고 세계 전체를 보여 준다
-            if (!specOver) { specOver = true; overPhase = 1; overAt = Time.unscaledTime; zoom = 1f; center = new Vector2(0.5f, 0.5f); }
+            if (!specOver)
+            {
+                specOver = true; overPhase = 1; overAt = Time.unscaledTime; zoom = 1f; center = new Vector2(0.5f, 0.5f);
+                // 멸망 글에 적을 값은 여기서 한 번만 정한다 (그 뒤 무엇을 틀어도 바뀌지 않는다)
+                overLived = LivedYears(); overGen = genSeen;
+            }
             selectedId = -1; specLast = -1;
             if (overPhase == 1 && Time.unscaledTime - overAt >= overWait) StartOverLapse();
             return;
@@ -677,6 +682,26 @@ public class WorldViewer : MonoBehaviour
         specLast = selectedId; specSince = Time.unscaledTime;
     }
 
+    // 이 세상이 산 해: 세계가 시작한 때부터 마지막 주민이 있던 장면까지. 왼쪽 위의 해와 같은 법으로 센다 (사용자: 식물만 키운 해도 같이 센다).
+    //   마지막 주민이 있던 턴은 지금 연 기록을 뒤에서부터 훑어 찾는다 (뷰어가 그 장면을 보았는지와 상관없게). 못 찾으면 뷰어가 본 값을 쓴다.
+    float LivedYears()
+    {
+        int last = aliveStep > 0 ? aliveStep : step;
+        try
+        {
+            var four = new byte[4];
+            for (int i = frameCount - 1; i >= 0; i--)
+            {
+                if (crowdAt[i] < 0) continue;
+                fs.Seek(crowdAt[i], SeekOrigin.Begin);
+                ReadFully(four, 4);
+                if (BitConverter.ToInt32(four, 0) > 0) { if (stepOf[i] > aliveStep) last = stepOf[i]; break; }
+            }
+        }
+        catch (Exception) { }
+        return (float)last / Mathf.Max(1, year);
+    }
+
     // 어두운 테두리를 두른 글 (지도 위에 바로 쓸 때): 검은 글을 여덟 방향으로 조금씩 비껴 그린 위에 흰 글을 그린다
     static void EdgeLabel(Rect r, string text, GUIStyle st, float d)
     {
@@ -699,8 +724,6 @@ public class WorldViewer : MonoBehaviour
         string back = path;
         string lapse = Path.Combine(WorldRoot(path), "timelapse.nurw");
         if (!File.Exists(lapse)) return;
-        overLived = (float)(aliveStep > 0 ? aliveStep : step) / Mathf.Max(1, year);
-        overGen = genSeen;
         path = lapse;
         Open();
         PlayerPrefs.SetString(PrefKey, back);   // 뷰어를 다시 켜면 타임랩스가 아니라 보던 세상이 열리게
@@ -1729,7 +1752,6 @@ public class WorldViewer : MonoBehaviour
         // 멸망 글은 다음 일이 정해질 때까지 내내 떠 있다 (사용자). 타임랩스가 뒤에서 도는 동안에는 지도가 보이게 위쪽으로 올리고 글 뒤만 어둡게 한다
         if (ready && spectate && (overPhase >= 2 && path == overLapse || overPhase < 2 && specOver && now.n == 0))
         {
-            if (overPhase < 2) { overLived = (float)(aliveStep > 0 ? aliveStep : step) / Mathf.Max(1, year); overGen = genSeen; }
             var big = new GUIStyle(GUI.skin.label) { fontSize = 40, alignment = TextAnchor.MiddleCenter };
             var mid = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
             bool up = overPhase >= 2 && IsLapse;
@@ -1740,7 +1762,7 @@ public class WorldViewer : MonoBehaviour
                 GUI.color = Color.white;
             }
             EdgeLabel(new Rect(mainRect.x, cy - 96f, mainRect.width, 56f), T("세상이 멸망하였습니다", "This world has ended"), big, 3f);
-            float lived = overLived;   // 멸망한 뒤에도 기록은 이어지므로 지금 턴이 아니라 마지막으로 주민이 있던 턴
+            float lived = overLived;
             string line = overGen > 0 ? string.Format(T("{0:0.0}해를 살았고, {1}세대까지 이어졌습니다", "It lived {0:0.0} years and reached generation {1}"), lived, overGen)
                                       : string.Format(T("{0:0.0}해를 살았습니다", "It lived {0:0.0} years"), lived);
             EdgeLabel(new Rect(mainRect.x, cy - 30f, mainRect.width, 34f), line, mid, 2f);
