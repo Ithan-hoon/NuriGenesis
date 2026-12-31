@@ -165,6 +165,7 @@ public class WorldViewer : MonoBehaviour
         font = Resources.Load<Font>("Fonts/Pretendard-Regular");
         white = Texture2D.whiteTexture;
         disc = MakeDisc();
+        shade = MakeShade();
         MakeIcons();
         Open();
     }
@@ -921,6 +922,24 @@ public class WorldViewer : MonoBehaviour
     }
 
     void Fill(Rect r, Color c) { GUI.color = c; GUI.DrawTexture(r, white); }
+
+    // 가운데가 가장 짙고 가장자리로 갈수록 사라지는 둥근 음영 (글 뒤에 깔아 밝은 땅에서도 읽히게)
+    Texture2D shade;
+    static Texture2D MakeShade()
+    {
+        const int n = 64;
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                float a = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy)));
+                px[y * n + x] = new Color32(0, 0, 0, (byte)(a * 255f));
+            }
+        t.SetPixels32(px); t.Apply();
+        return t;
+    }
 
     bool showNight = true;
     float Sun() { return day > 0 ? Mathf.Sin(2f * Mathf.PI * step / day) : 1f; }
@@ -1791,7 +1810,14 @@ public class WorldViewer : MonoBehaviour
             float cy = up ? mainRect.y + 126f : mainRect.center.y;
             if (ev.type == EventType.Repaint)
             {
-                if (!up) Fill(mainRect, new Color(0f, 0f, 0f, 0.55f));   // 타임랩스가 뒤에서 돌 때는 덮지 않고 글씨의 어두운 테두리만 둔다
+                if (!up) Fill(mainRect, new Color(0f, 0f, 0f, 0.55f));   // 타임랩스가 뒤에서 돌 때는 덮지 않는다
+                else
+                {
+                    // 네모 대신 가장자리가 흐린 음영을 글 뒤에만 깐다 (사용자: 음영이 있으면 더 잘 보이겠다)
+                    float shw = Mathf.Min(mainRect.width, 980f);
+                    GUI.color = new Color(1f, 1f, 1f, 0.6f);
+                    GUI.DrawTexture(new Rect(mainRect.center.x - shw / 2f, cy - 190f, shw, 330f), shade);
+                }
                 GUI.color = Color.white;
             }
             EdgeLabel(new Rect(mainRect.x, cy - 96f, mainRect.width, 56f), T("세상이 멸망하였습니다", "This world has ended"), big, 3f);
