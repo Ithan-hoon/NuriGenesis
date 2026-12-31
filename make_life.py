@@ -231,12 +231,14 @@ pieces = a.pieces or a.years == 0  # 끝없이 돌 때는 늘 조각으로 쌓�
 if not a.no_record and not (pause and pause["rec"] is None):
     from nuri.planet_replay import PieceRecorder, PlanetRecorder
 
+    life_start = w.t - (pause["step"] if pause else 0)  # 주민을 올린 턴 (세계의 턴으로). 기록의 머리말에 적어 뷰어가 누리력을 세게 한다
+
     if pieces:
-        rec = PieceRecorder(out, w, every=year // a.frames, life=life, piece_steps=half, recent_gb=a.recent_gb, sample_every=a.sample_every, sample_years=a.sample_years, resume=pause["rec"] if pause else None)
+        rec = PieceRecorder(out, w, every=year // a.frames, life=life, piece_steps=half, recent_gb=a.recent_gb, sample_every=a.sample_every, sample_years=a.sample_years, resume=pause["rec"] if pause else None, life_start=life_start)
     elif pause:
         rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=pause["rec"]["start"], append=True, first=pause["rec"]["first"], offset=pause["rec"]["offset"])
     else:
-        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year))
+        rec = PlanetRecorder(out / "world.nurw", w, every=year // a.frames, life=life, start=w.t + int(max(0.0, a.years - a.record_years) * year), life_start=life_start)
 
 # 반 해 통계는 나오는 대로 stats/ 아래의 파일에 한 줄씩 적는다 (끝없이 돌아도 메모리에 쌓이지 않는다).
 # 파일 하나에 --stats-years 해치. 이름의 숫자는 그 파일이 시작하는 해다: y000000.jsonl 에는 0.5해부터 1000.0해까지의 줄이 든다.

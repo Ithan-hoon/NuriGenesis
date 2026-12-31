@@ -29,7 +29,7 @@ from nuri import life as life_mod
 from nuri import picture as pic
 
 MAGIC = b"NURW"
-VERSION = 22
+VERSION = 23  # v23: 머리말 끝에 주민을 올린 턴 (세계의 턴으로. 주민이 없는 기록은 -1). 뷰어가 누리력 (주민을 올린 때부터 센 해)을 여기서 센다
 
 
 def _bytes(img) -> bytes:
@@ -65,7 +65,7 @@ CREATURE = np.dtype([("id", "<i4"), ("x", "<u2"), ("y", "<u2"), ("body", "<f4"),
 class PlanetRecorder:
     """every 스텝마다 그림을, life가 있으면 life_every 스텝마다 주민을 남긴다."""
 
-    def __init__(self, path: str | Path, planet, every: int, start: int = 0, life=None, life_every: int = 2, append: bool = False, first: bool = True, offset: int | None = None):
+    def __init__(self, path: str | Path, planet, every: int, start: int = 0, life=None, life_every: int = 2, append: bool = False, first: bool = True, offset: int | None = None, life_start: int = -1):
         self.every, self.start, self.life, self.life_every = every, start, life, life_every
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         if append:  # 멈춰 둔 실행을 이을 때: 있던 기록의 뒤에 붙인다 (머리는 다시 쓰지 않는다)
@@ -79,6 +79,7 @@ class PlanetRecorder:
         cfg = planet.cfg
         self.f.write(MAGIC + struct.pack("<iiiiiii", VERSION, cfg.width, cfg.height, every, cfg.year, getattr(cfg, "day", 0), int(round(1000 * getattr(cfg, "night_light", 1.0)))))
         self.f.write(struct.pack("<i", int(round(1000 * getattr(getattr(life, "cfg", None), "repro_grown", 0.0)))))  # v21
+        self.f.write(struct.pack("<i", int(life_start)))  # v23
         self.f.write(_bytes(pic.terrain(planet)))
         self.first = True
 
@@ -156,8 +157,9 @@ class PieceRecorder:
     pieces/ 가 recent_gb 를 넘으면 오래된 조각부터 지운다.
     """
 
-    def __init__(self, folder, planet, every: int, life, piece_steps: int, recent_gb: float = 300.0, sample_every: int = 100, sample_years: int = 1, resume: dict | None = None):
+    def __init__(self, folder, planet, every: int, life, piece_steps: int, recent_gb: float = 300.0, sample_every: int = 100, sample_years: int = 1, resume: dict | None = None, life_start: int = -1):
         self.every, self.life, self.piece_steps, self.year = every, life, piece_steps, planet.cfg.year
+        self.life_start = int(life_start)
         self.recent, self.sample_every, self.sample_years = int(recent_gb * 1e9), int(sample_every), int(sample_years)  # 폴더 이름에 쓰이니 정수로
         self.pieces, self.samples = Path(folder) / "pieces", Path(folder) / "samples"
         self.pieces.mkdir(parents=True, exist_ok=True)
@@ -188,7 +190,7 @@ class PieceRecorder:
         if self.rec is None or k != self.index:
             self.end_piece()
             self.index = k
-            self.rec = PlanetRecorder(self.pieces / self._name(k), planet, every=self.every, life=self.life)
+            self.rec = PlanetRecorder(self.pieces / self._name(k), planet, every=self.every, life=self.life, life_start=self.life_start)
             self.rec.painter = self.painter
             head = self.rec.f.tell()
             self.rec.maybe_write(planet)  # 새 조각의 첫 장면 (그림이 든 장면이다)

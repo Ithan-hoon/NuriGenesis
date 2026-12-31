@@ -38,6 +38,7 @@ public class WorldViewer : MonoBehaviour
     int nIn = 102;                      // 본 것의 수 (v5: 102, v6: 103 = 살집이 더해짐)
     int mindAt = 20;
     float reproGrown = 0f;
+    int lifeStart = -1;   // 주민을 올린 턴 (세계의 턴으로). -1이면 모른다 (v22까지의 기록, 주민이 없는 기록): 그때는 세계가 시작한 때부터 센다
     int nAct = 11;                      // 행동의 수 (v7부터 12: 물기)
     int nHid = 16;                      // 가운데 층의 칸 수 (v15부터 32, 쓸 수 있는 칸 수는 주민마다 다르다)
     int MindSize { get { return nIn + nHid + nAct; } }   // 본 것 + 가운데 층 + 행동별 확률
@@ -128,7 +129,7 @@ public class WorldViewer : MonoBehaviour
     float SH { get { return Screen.height / UiScale; } }
     bool lapseLoop = false;      // 멸망 뒤 타임랩스: 꺼짐 = 한 번 틀고 마지막 장면에 멈춤, 켜짐 = 되풀이
     string overLapse = "";       // 틀고 있는 타임랩스 파일 (못 틀었으면 멸망 글에 머무는 기록)
-    float overLived = 0f; int overGen = 0;   // 멸망 글에 적을 산 해 (세계가 시작한 때부터, 왼쪽 위와 같게)와 세대. 멸망 글이 처음 뜰 때 한 번 정한다
+    float overLived = 0f; int overGen = 0;   // 멸망 글에 적을 산 해 (누리력으로, 왼쪽 위와 같게)와 세대. 멸망 글이 처음 뜰 때 한 번 정한다
     int genSeen = 0, genShown = -1;   // 이 세상에서 뷰어가 본 가장 깊은 세대 (멸망 화면에 적는다)
     string genRoot = "";
     Vector2 pressAt;
@@ -387,7 +388,7 @@ public class WorldViewer : MonoBehaviour
             ReadFully(head, FileHead);
             if (head[0] != 'N' || head[1] != 'U' || head[2] != 'R' || head[3] != 'W') throw new Exception(T("세계 기록 파일(.nurw)이 아니다", "Not a world recording (.nurw)"));
             version = BitConverter.ToInt32(head, 4);
-            if (version < 2 || version > 22) throw new Exception(T("모르는 형식 버전: ", "Unknown format version: ") + version);
+            if (version < 2 || version > 23) throw new Exception(T("모르는 형식 버전: ", "Unknown format version: ") + version);
             nIn = version >= 16 ? 229 : version >= 14 ? 180 : version >= 13 ? 172 : version >= 12 ? 147 : version >= 11 ? 144 : version >= 10 ? 131 : version >= 9 ? 130 : version >= 8 ? 106 : version >= 6 ? 103 : 102;
             nAct = version >= 22 ? 9 : version >= 17 ? 8 : version >= 8 ? 7 : version >= 7 ? 12 : 11;
             nHid = version >= 15 ? 32 : 16;
@@ -402,6 +403,8 @@ public class WorldViewer : MonoBehaviour
             if (version >= 18) { var more = new byte[8]; ReadFully(more, 8); day = BitConverter.ToInt32(more, 0); nightLight = BitConverter.ToInt32(more, 4) / 1000f; }   // v18: 밤낮
             reproGrown = 0f;
             if (version >= 21) { var more = new byte[4]; ReadFully(more, 4); reproGrown = BitConverter.ToInt32(more, 0) / 1000f; }   // v21: 낳을 수 있는 크기의 선
+            lifeStart = -1;
+            if (version >= 23) { var more = new byte[4]; ReadFully(more, 4); lifeStart = BitConverter.ToInt32(more, 0); }   // v23: 주민을 올린 턴
             planeSize = width * height * 3;
             buf = new byte[planeSize];
             offsets.Clear(); crowdAt.Clear(); imageOf.Clear(); stepOf.Clear();
@@ -713,7 +716,7 @@ public class WorldViewer : MonoBehaviour
         if (overPhase == 1 && Time.unscaledTime - overAt >= overWait) StartOverLapse();
     }
 
-    // 이 세상이 산 해: 세계가 시작한 때부터 마지막 주민이 있던 장면까지. 왼쪽 위의 해와 같은 법으로 센다 (사용자: 식물만 키운 해도 같이 센다).
+    // 이 세상이 산 해: 마지막 주민이 있던 장면의 누리력. 왼쪽 위의 해와 같은 법으로 센다 (2027-01-01부터는 주민을 올린 때부터. 그 전에는 식물만 키운 해도 같이 셌다).
     //   마지막 주민이 있던 턴은 지금 연 기록을 뒤에서부터 훑어 찾는다 (뷰어가 그 장면을 보았는지와 상관없게). 못 찾으면 뷰어가 본 값을 쓴다.
     float LivedYears(out bool any)
     {
@@ -731,7 +734,22 @@ public class WorldViewer : MonoBehaviour
             }
         }
         catch (Exception) { }
-        return (float)last / Mathf.Max(1, year);
+        return NuriYear(last);
+    }
+
+    // 누리력: 주민을 올린 때부터 센 해 (통계와 표본이 세는 법과 같다. 사용자, 2027-01-01). 그 앞은 음수다 (창세 전).
+    //   주민을 올린 때를 모르는 기록은 세계가 시작한 때부터 센다.
+    float NuriYear(int s)
+    {
+        return (float)(lifeStart >= 0 ? s - lifeStart : s) / Mathf.Max(1, year);
+    }
+
+    // 해를 적는 글: 누리력 12.50해째, 주민이 오기 전이면 창세 전 3.25해
+    string YearText(int s)
+    {
+        float y = NuriYear(s);
+        if (lifeStart < 0) return string.Format(T("{0:0.00}해째", "Year {0:0.00}"), y);
+        return y >= 0f ? string.Format(T("누리력 {0:0.00}해", "Nuri year {0:0.00}"), y) : string.Format(T("창세 전 {0:0.00}해", "{0:0.00} years before Genesis"), -y);
     }
 
     // 어두운 테두리를 두른 글 (지도 위에 바로 쓸 때): 검은 글을 여덟 방향으로 조금씩 비껴 그린 위에 흰 글을 그린다
@@ -1634,14 +1652,13 @@ public class WorldViewer : MonoBehaviour
         GUILayout.BeginHorizontal();
         if (ready)
         {
-            float yearNow = (float)step / Mathf.Max(1, year);
             float prev = Mathf.Sin(2f * Mathf.PI * (step - 10) / Mathf.Max(1, year));
-            string when = string.Format(T("{0:0.00}해째", "Year {0:0.00}"), yearNow);
+            string when = YearText(step);
             if (day > 0)
             {
                 float hour = 24f * ((step % day) / (float)day) + 6f;   // 하루는 해 뜰 녘(6시)에 시작한다
                 if (hour >= 24f) hour -= 24f;
-                when += string.Format(T("  ·  {0}일째 {1:00}시쯤 ({2})", "  ·  day {0}, about {1:00}h ({2})"), step / day + 1, Mathf.Floor(hour), DayName());
+                when += string.Format(T("  ·  {0}일째 {1:00}시쯤 ({2})", "  ·  day {0}, about {1:00}h ({2})"), (lifeStart >= 0 && step >= lifeStart ? step - lifeStart : step) / day + 1, Mathf.Floor(hour), DayName());
             }
             when += T("  ·  북쪽 ", "  ·  north ") + SeasonName(season, prev) + T(" / 남쪽 ", " / south ") + SeasonName(-season, -prev);
             GUILayout.Label(when, GUILayout.ExpandWidth(false));
@@ -1799,7 +1816,7 @@ public class WorldViewer : MonoBehaviour
             var cap = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
             var cr = new Rect(mainRect.center.x - 220f, mainRect.yMax - 64f, 440f, 40f);
             if (ev.type == EventType.Repaint) { Fill(cr, new Color(0f, 0f, 0f, 0.6f)); GUI.color = Color.white; }
-            GUI.Label(cr, string.Format(T("이 세상의 타임랩스 · {0:0.0}해", "Timelapse of this world · year {0:0.0}"), (float)step / Mathf.Max(1, year)), cap);
+            GUI.Label(cr, string.Format(T("이 세상의 타임랩스 · {0:0.0}해", "Timelapse of this world · year {0:0.0}"), NuriYear(step)), cap);
         }
         // 멸망 글은 다음 일이 정해질 때까지 내내 떠 있다 (사용자). 타임랩스가 뒤에서 도는 동안에는 지도가 보이게 위쪽으로 올리고 글 뒤만 어둡게 한다
         if (ready && (overPhase >= 2 && path == overLapse || overPhase < 2 && specOver && now.n == 0))
