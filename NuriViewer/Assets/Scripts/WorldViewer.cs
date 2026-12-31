@@ -677,6 +677,20 @@ public class WorldViewer : MonoBehaviour
         specLast = selectedId; specSince = Time.unscaledTime;
     }
 
+    // 어두운 테두리를 두른 글 (지도 위에 바로 쓸 때): 검은 글을 여덟 방향으로 조금씩 비껴 그린 위에 흰 글을 그린다
+    static void EdgeLabel(Rect r, string text, GUIStyle st, float d)
+    {
+        if (Event.current.type == EventType.Repaint)
+        {
+            GUI.color = new Color(0f, 0f, 0f, 0.85f);
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    if (dx != 0 || dy != 0) GUI.Label(new Rect(r.x + dx * d, r.y + dy * d, r.width, r.height), text, st);
+            GUI.color = Color.white;
+        }
+        GUI.Label(r, text, st);
+    }
+
     // 멸망 글을 띄워 둔 뒤: 그 세상의 타임랩스 (timelapse.nurw)를 처음부터 한 번 튼다. 없거나 장면이 둘이 안 되면 멸망 글에 머문다
     void StartOverLapse()
     {
@@ -1722,16 +1736,15 @@ public class WorldViewer : MonoBehaviour
             float cy = up ? mainRect.y + 126f : mainRect.center.y;
             if (ev.type == EventType.Repaint)
             {
-                if (up) Fill(new Rect(mainRect.center.x - 340f, cy - 110f, 680f, 222f), new Color(0f, 0f, 0f, 0.66f));
-                else Fill(mainRect, new Color(0f, 0f, 0f, 0.55f));
+                if (!up) Fill(mainRect, new Color(0f, 0f, 0f, 0.55f));   // 타임랩스가 뒤에서 돌 때는 덮지 않고 글씨의 어두운 테두리만 둔다
                 GUI.color = Color.white;
             }
-            GUI.Label(new Rect(mainRect.x, cy - 96f, mainRect.width, 56f), T("세상이 멸망하였습니다", "This world has ended"), big);
+            EdgeLabel(new Rect(mainRect.x, cy - 96f, mainRect.width, 56f), T("세상이 멸망하였습니다", "This world has ended"), big, 3f);
             float lived = overLived;   // 멸망한 뒤에도 기록은 이어지므로 지금 턴이 아니라 마지막으로 주민이 있던 턴
             string line = overGen > 0 ? string.Format(T("{0:0.0}해를 살았고, {1}세대까지 이어졌습니다", "It lived {0:0.0} years and reached generation {1}"), lived, overGen)
                                       : string.Format(T("{0:0.0}해를 살았습니다", "It lived {0:0.0} years"), lived);
-            GUI.Label(new Rect(mainRect.x, cy - 30f, mainRect.width, 34f), line, mid);
-            GUI.Label(new Rect(mainRect.x, cy + 8f, mainRect.width, 34f), T("다음 세상을 기대하세요", "A new world will follow"), mid);
+            EdgeLabel(new Rect(mainRect.x, cy - 30f, mainRect.width, 34f), line, mid, 2f);
+            EdgeLabel(new Rect(mainRect.x, cy + 8f, mainRect.width, 34f), T("다음 세상을 기대하세요", "A new world will follow"), mid, 2f);
             if (GUI.Button(new Rect(mainRect.center.x - 70f, cy + 64f, 140f, 34f), T("종료하기", "Quit")))
             {
 #if UNITY_EDITOR
