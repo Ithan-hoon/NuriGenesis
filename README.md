@@ -89,6 +89,30 @@ Open `NuriViewer/` with Unity 6 and press Play. The viewer lists the recordings 
 
 The viewer uses the [Pretendard](https://github.com/orioncactus/pretendard) font under the SIL Open Font License 1.1.
 
+## Questions you can test with it
+
+Nuri has no results to report yet. What it offers is a world where a question can be turned into a setting and run.
+
+**What works today**
+
+- **Remove or freeze an ability.** Every gene has a switch. `has_swim = false` removes swimming from the world, `evolve_fur = false` keeps fur at its starting value. You can ask what changes when an ability is missing or cannot evolve
+- **Separate the map from luck.** The map number (`--seed`) and the resident number (`--life-seed`) are independent, and a run repeats exactly on the same device. Run one map with several resident numbers, or the reverse, to see which of the two decided an outcome
+- **Change any number.** About 200 numbers of the world and the residents sit in one TOML file, each with a line saying what it means (`configs/1판.toml`, full list in `docs/설정_목록.md`). A few can also be changed on the command line with `--set`
+- **Isolate a population.** `--island` adds an island across the sea and `--settle-year` moves residents onto it, for questions about isolation and founders
+- **Read what happened.** Each run writes half-year statistics as JSON lines, full recordings that the viewer replays, a kept sample every 100 years, and a timelapse of the whole history
+
+**Planned**
+
+- The long main run of the first edition, with its statistics in this repository
+- A statistics dashboard that overlays two or more worlds
+- A goal switch, off in the main run: reward a chosen behaviour (for example moving north) and compare with a world that has no goal
+- Creating a world and editing its settings from the viewer
+
+**Possible with small changes** (our estimate, not tried)
+
+- **A new gene.** The existing genes follow one pattern (a starting value, a mutation size, a spread, an evolve switch and a remove switch), so a new one mostly repeats it
+- **A new measurement.** The half-year statistics are built in one place in `make_life.py`
+
 ## Words used here
 
 | Word | Meaning |
