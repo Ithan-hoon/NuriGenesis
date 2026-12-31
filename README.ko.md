@@ -71,7 +71,7 @@ python -m venv .venv
 | `--config 파일` | TOML 파일에서 설정 읽기 |
 | `--set 이름=값` | 주민 쪽 수치 하나 바꾸기 |
 
-`python make_life.py --help`에 전부 나온다.
+`python make_life.py --help`에 전부 나온다. 설명은 컴퓨터의 언어를 따르고 (한국어 / 영어), `NURI_LANG=en`이나 `NURI_LANG=ko`로 고를 수 있다. 돌릴 때 찍히는 글은 아직 한국어뿐이다.
 
 ## 보기
 

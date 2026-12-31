@@ -1,16 +1,22 @@
 """식물만 키운 세계를 만들어 저장한다 (make_life.py --world 로 가져다 쓴다)."""
 import argparse, pickle, sys, time
 from pathlib import Path
+from nuri.lang import T
 from nuri.planet import Planet, PlanetConfig
 
-p = argparse.ArgumentParser()
-p.add_argument("--seed", type=int, default=1)
-p.add_argument("--size", type=int, default=512)
-p.add_argument("--years", type=int, default=10)
-p.add_argument("--out", default="runs/worlds")
-p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="세계 쪽 수치를 바꾼다 (예: --set plant_grow=0.04)")
-p.add_argument("--tag", default="", help="파일 이름 끝에 붙일 말")
-p.add_argument("--gpu", action="store_true", help="그래픽카드로 계산한다 (nuri/planet_gpu.py). 규칙과 난수는 같고, 칸마다의 값은 끝자리 반올림 차이가 쌓여 CPU 판과 달라진다")
+p = argparse.ArgumentParser(description=T(
+    "식물만 키운 세계를 만들어 저장한다 (make_life.py --world 로 가져다 쓴다).",
+    "Grows a world with plants only and saves it (use it with make_life.py --world)."))
+p.add_argument("--seed", type=int, default=1, help=T("세계 (지도)의 번호", "World (map) number"))
+p.add_argument("--size", type=int, default=512, help=T("세계의 크기 (한 변의 칸 수)", "World size (cells per side)"))
+p.add_argument("--years", type=int, default=10, help=T("식물을 키울 햇수", "Years to grow plants"))
+p.add_argument("--out", default="runs/worlds", help=T("세계 파일을 둘 폴더", "Folder for the world file"))
+p.add_argument("--set", nargs="*", default=[], metavar=T("이름=값", "NAME=VALUE"), help=T(
+    "세계 쪽 수치를 바꾼다 (예: --set plant_grow=0.04)", "Change world settings (e.g. --set plant_grow=0.04)"))
+p.add_argument("--tag", default="", help=T("파일 이름 끝에 붙일 말", "Text added to the end of the file name"))
+p.add_argument("--gpu", action="store_true", help=T(
+    "그래픽카드로 계산한다 (nuri/planet_gpu.py). 규칙과 난수는 같고, 칸마다의 값은 끝자리 반올림 차이가 쌓여 CPU 판과 달라진다",
+    "Compute on the graphics card (nuri/planet_gpu.py). Rules and random numbers are the same, but rounding differences add up so cell values drift from the CPU version"))
 a = p.parse_args()
 t0 = time.time()
 cfg = PlanetConfig(seed=a.seed, width=a.size, height=a.size)

@@ -10,19 +10,26 @@ import json
 import time
 from pathlib import Path
 
+from nuri.lang import T
+
 import numpy as np
 
 from nuri import picture as pic
 from nuri.planet import Planet, PlanetConfig
 
-p = argparse.ArgumentParser()
-p.add_argument("--seed", type=int, default=1)
-p.add_argument("--size", type=int, default=256)
-p.add_argument("--years", type=int, default=4, help="식물을 심은 뒤 돌릴 햇수 (마지막 한 해를 그림으로 남긴다)")
-p.add_argument("--frames", type=int, default=40, help="기록할 때 한 해에 남길 프레임 수")
-p.add_argument("--out", default="runs/world")
-p.add_argument("--no-plants", action="store_true", help="식물을 심지 않는다 (세계만 확인)")
-p.add_argument("--record", action="store_true", help="Unity에서 볼 기록 파일도 남긴다")
+p = argparse.ArgumentParser(description=T(
+    "주민 없이 세계만 돌려서 그림으로 뽑는다.", "Runs a world without residents and saves pictures of it."))
+p.add_argument("--seed", type=int, default=1, help=T("세계 (지도)의 번호", "World (map) number"))
+p.add_argument("--size", type=int, default=256, help=T("세계의 크기 (한 변의 칸 수)", "World size (cells per side)"))
+p.add_argument("--years", type=int, default=4, help=T(
+    "식물을 심은 뒤 돌릴 햇수 (마지막 한 해를 그림으로 남긴다)", "Years to run after plants are sown (the last year is saved as pictures)"))
+p.add_argument("--frames", type=int, default=40, help=T(
+    "기록할 때 한 해에 남길 프레임 수", "Frames recorded per year"))
+p.add_argument("--out", default="runs/world", help=T("결과를 쌓을 폴더", "Folder for the output"))
+p.add_argument("--no-plants", action="store_true", help=T(
+    "식물을 심지 않는다 (세계만 확인)", "Do not sow plants (to look at the world alone)"))
+p.add_argument("--record", action="store_true", help=T(
+    "Unity에서 볼 기록 파일도 남긴다", "Also write a recording for the Unity viewer"))
 a = p.parse_args()
 
 cfg = PlanetConfig(seed=a.seed, width=a.size, height=a.size)

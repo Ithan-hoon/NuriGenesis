@@ -31,38 +31,79 @@ import numpy as np
 from nuri import picture as pic
 from nuri import life as life_mod
 from nuri import settings
+from nuri.lang import T
 from nuri.life import FLESH, G_BABY, G_SIZE, G_SPEED, G_SWIM, Life, LifeConfig
 from nuri.planet import Planet, PlanetConfig
 
-p = argparse.ArgumentParser()
-p.add_argument("--seed", type=int, default=1, help="세계 (지도)의 번호. --life-seed 를 주지 않으면 주민의 번호도 이것이다")
-p.add_argument("--life-seed", type=int, default=None, help="주민의 번호: 처음 주민의 뇌와 자리, 보충으로 들어오는 주민, 변이를 정한다. 주지 않으면 --seed 와 같다. 같은 세계에서 주민의 운만 바꿔 돌릴 때 쓴다")
-p.add_argument("--size", type=int, default=256)
-p.add_argument("--plant-years", type=int, default=10, help="주민을 올리기 전에 식물만 키우는 햇수")
-p.add_argument("--years", type=int, default=10, help="주민을 올린 뒤 돌릴 햇수 (0이면 끝을 정하지 않는다)")
-p.add_argument("--pieces", action=argparse.BooleanOptionalAction, default=False, help="기록을 반 해짜리 조각 파일로 나눠 쌓는다 (--years 0 이면 늘 그렇게 한다)")
-p.add_argument("--recent-gb", type=float, default=300.0, help="조각으로 쌓을 때: 최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다")
-p.add_argument("--stats-years", type=int, default=1000, help="반 해 통계를 이 햇수마다 새 파일로 나눠 적는다 (stats/y000000.jsonl, y001000.jsonl ...). 파일 하나가 너무 커지지 않게")
-p.add_argument("--sample-every", type=int, default=100, help="조각으로 쌓을 때: 이 햇수마다 표본을 남긴다 (0이면 남기지 않는다)")
-p.add_argument("--sample-years", type=int, default=1, help="조각으로 쌓을 때: 표본 하나의 길이 (해)")
-p.add_argument("--pop", type=int, default=300, help="처음 주민 수이자 창세 보충 하한")
-p.add_argument("--frames", type=int, default=200, help="기록할 때 한 해에 남길 그림 수 (200 = 10턴마다)")
-p.add_argument("--resume", default="", help="저장해 둔 세계와 주민(state.pkl)에서 이어서 돌린다")
-p.add_argument("--no-record", action="store_true", help="Unity용 기록을 남기지 않는다")
-p.add_argument("--record-years", type=float, default=2.0, help="마지막 몇 해를 기록할지")
-p.add_argument("--no-body", action="store_true", help="몸과 성장을 끈다 (첫 판과 비교용)")
-p.add_argument("--out", default="runs/life")
-p.add_argument("--name", default="", help="세상의 이름. 주면 기록을 runs/이름 에 바로 쌓는다 (같은 이름이 이미 있으면 시작하지 않는다). 안 주면 --out 아래 seedN 에 쌓는다")
-p.add_argument("--island", type=float, default=0.0, help="섬의 반지름 (세계 너비에 대한 비율, 0이면 없음)")
-p.add_argument("--settle-year", type=float, default=3.0, help="본토 주민을 섬으로 옮기는 해")
-p.add_argument("--settlers", type=int, default=150)
-p.add_argument("--plant-energy", type=float, default=None, help="식물 1을 먹으면 얻는 에너지 (안 적으면 설정 파일이나 코드의 기본값)")
-p.add_argument("--no-seed", action="store_true", help="창세 보충을 끈다 (처음 놓은 주민만으로 간다)")
-p.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=False, help="세계와 주민의 눈·코를 그래픽카드로 계산한다 (규칙은 같다. nuri/planet_gpu.py, nuri/life_gpu.py)")
-p.add_argument("--world", default="", help="키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다")
-p.add_argument("--set", nargs="*", default=[], metavar="이름=값", help="주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)")
-p.add_argument("--config", default="", help="설정 파일 (TOML). 실행·세계·주민의 값을 여기서 읽는다. 없는 값은 코드의 기본값")
-p.add_argument("--continue", dest="cont", default="", metavar="폴더", help="stop 파일로 멈춰 둔 실행을 그 자리에서 잇는다 (기록 폴더 runs/.../seedN). 설정은 그 폴더의 config.toml에서 읽는다")
+p = argparse.ArgumentParser(description=T(
+    "세계에 식물을 키운 뒤 주민을 올려서 돌린다. 도는 중에 멈추려면 기록 폴더에 stop 이라는 이름의 파일을 둔다.",
+    "Grows plants on a world, places residents and runs it. To stop a run, put a file named stop in its recording folder."))
+p.add_argument("--seed", type=int, default=1, help=T(
+    "세계 (지도)의 번호. --life-seed 를 주지 않으면 주민의 번호도 이것이다",
+    "World (map) number. Also the resident number unless --life-seed is given"))
+p.add_argument("--life-seed", type=int, default=None, help=T(
+    "주민의 번호: 처음 주민의 뇌와 자리, 보충으로 들어오는 주민, 변이를 정한다. 주지 않으면 --seed 와 같다. 같은 세계에서 주민의 운만 바꿔 돌릴 때 쓴다",
+    "Resident number: sets the first residents' brains and positions, the residents added by seeding, and mutations. Defaults to --seed. Use it to rerun the same world with different luck for the residents"))
+p.add_argument("--size", type=int, default=256, help=T("세계의 크기 (한 변의 칸 수)", "World size (cells per side)"))
+p.add_argument("--plant-years", type=int, default=10, help=T(
+    "주민을 올리기 전에 식물만 키우는 햇수", "Years to grow plants only, before residents are placed"))
+p.add_argument("--years", type=int, default=10, help=T(
+    "주민을 올린 뒤 돌릴 햇수 (0이면 끝을 정하지 않는다)", "Years to run after residents are placed (0 = no end)"))
+p.add_argument("--pieces", action=argparse.BooleanOptionalAction, default=False, help=T(
+    "기록을 반 해짜리 조각 파일로 나눠 쌓는다 (--years 0 이면 늘 그렇게 한다)",
+    "Record in half-year piece files (always on with --years 0)"))
+p.add_argument("--recent-gb", type=float, default=300.0, help=T(
+    "조각으로 쌓을 때: 최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다",
+    "With pieces: keep only this much recent recording (GB). Older pieces are deleted first"))
+p.add_argument("--stats-years", type=int, default=1000, help=T(
+    "반 해 통계를 이 햇수마다 새 파일로 나눠 적는다 (stats/y000000.jsonl, y001000.jsonl ...). 파일 하나가 너무 커지지 않게",
+    "Start a new half-year statistics file every this many years (stats/y000000.jsonl, y001000.jsonl ...), so no single file grows too large"))
+p.add_argument("--sample-every", type=int, default=100, help=T(
+    "조각으로 쌓을 때: 이 햇수마다 표본을 남긴다 (0이면 남기지 않는다)",
+    "With pieces: keep a sample every this many years (0 = none)"))
+p.add_argument("--sample-years", type=int, default=1, help=T(
+    "조각으로 쌓을 때: 표본 하나의 길이 (해)", "With pieces: length of one sample (years)"))
+p.add_argument("--pop", type=int, default=300, help=T(
+    "처음 주민 수이자 창세 보충 하한", "Number of residents at the start, and the floor that seeding refills to"))
+p.add_argument("--frames", type=int, default=200, help=T(
+    "기록할 때 한 해에 남길 그림 수 (200 = 10턴마다)", "Images recorded per year (200 = every 10 turns)"))
+p.add_argument("--resume", default="", help=T(
+    "저장해 둔 세계와 주민(state.pkl)에서 이어서 돌린다", "Continue from a saved world and residents (state.pkl)"))
+p.add_argument("--no-record", action="store_true", help=T(
+    "Unity용 기록을 남기지 않는다", "Do not write the recording for the Unity viewer"))
+p.add_argument("--record-years", type=float, default=2.0, help=T(
+    "마지막 몇 해를 기록할지", "How many of the last years to record"))
+p.add_argument("--no-body", action="store_true", help=T(
+    "몸과 성장을 끈다 (첫 판과 비교용)", "Turn off bodies and growth (to compare with the first small world)"))
+p.add_argument("--out", default="runs/life", help=T(
+    "기록을 쌓을 폴더 (그 아래 seedN)", "Folder for the output (under it, seedN)"))
+p.add_argument("--name", default="", help=T(
+    "세상의 이름. 주면 기록을 runs/이름 에 바로 쌓는다 (같은 이름이 이미 있으면 시작하지 않는다). 안 주면 --out 아래 seedN 에 쌓는다",
+    "Name of the world. If given, output goes straight to runs/NAME (the run does not start if that name exists). Otherwise it goes to seedN under --out"))
+p.add_argument("--island", type=float, default=0.0, help=T(
+    "섬의 반지름 (세계 너비에 대한 비율, 0이면 없음)", "Radius of the island (as a share of the world's width, 0 = none)"))
+p.add_argument("--settle-year", type=float, default=3.0, help=T(
+    "본토 주민을 섬으로 옮기는 해", "Year in which mainland residents are moved to the island"))
+p.add_argument("--settlers", type=int, default=150, help=T("섬으로 옮기는 주민 수", "Number of residents moved to the island"))
+p.add_argument("--plant-energy", type=float, default=None, help=T(
+    "식물 1을 먹으면 얻는 에너지 (안 적으면 설정 파일이나 코드의 기본값)",
+    "Energy gained from eating 1 of plant (default: the settings file or the code)"))
+p.add_argument("--no-seed", action="store_true", help=T(
+    "창세 보충을 끈다 (처음 놓은 주민만으로 간다)", "Turn off seeding (only the first residents, no refills)"))
+p.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=False, help=T(
+    "세계와 주민의 눈·코를 그래픽카드로 계산한다 (규칙은 같다. nuri/planet_gpu.py, nuri/life_gpu.py)",
+    "Compute the world and the residents' sight and smell on the graphics card (same rules. nuri/planet_gpu.py, nuri/life_gpu.py)"))
+p.add_argument("--world", default="", help=T(
+    "키워 둔 세계 파일(planet_*.pkl)을 가져다 쓴다", "Use a world grown earlier (planet_*.pkl)"))
+p.add_argument("--set", nargs="*", default=[], metavar=T("이름=값", "NAME=VALUE"), help=T(
+    "주민 쪽 수치를 바꾼다 (예: --set plant_energy=90 cost_repro=1)",
+    "Change resident settings (e.g. --set plant_energy=90 cost_repro=1)"))
+p.add_argument("--config", default="", help=T(
+    "설정 파일 (TOML). 실행·세계·주민의 값을 여기서 읽는다. 없는 값은 코드의 기본값",
+    "Settings file (TOML) for the run, the world and the residents. Missing values fall back to the code's defaults"))
+p.add_argument("--continue", dest="cont", default="", metavar=T("폴더", "FOLDER"), help=T(
+    "stop 파일로 멈춰 둔 실행을 그 자리에서 잇는다 (기록 폴더 runs/.../seedN). 설정은 그 폴더의 config.toml에서 읽는다",
+    "Continue a run that was stopped with a stop file (its recording folder, runs/.../seedN). Settings are read from config.toml in that folder"))
 conf = {"run": {}, "planet": {}, "life": {}}
 pre, _ = p.parse_known_args()
 if pre.cont and not pre.config:
