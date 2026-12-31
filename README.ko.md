@@ -98,3 +98,7 @@ python -m venv .venv
 | 판 | 규칙과 숫자를 굳힌 한 벌. 그 판의 본편이 시작되면 규칙을 바꾸지 않는다 |
 | 조각 | 반 해의 기록이 든 파일 하나 |
 | 타임랩스 | 조각마다 한 장씩, 세상이 사는 내내 남기는 기록 |
+
+## 라이선스
+
+[MIT](LICENSE). `NuriViewer/Assets/Resources/Fonts/`의 Pretendard 글꼴은 따로다 (SIL Open Font License 1.1, 허락 글이 옆에 있다).

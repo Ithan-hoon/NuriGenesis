@@ -98,3 +98,7 @@ The viewer uses the [Pretendard](https://github.com/orioncactus/pretendard) font
 | Edition | A fixed set of rules and numbers. Once an edition's main run starts, its rules are not changed |
 | Piece | Half a year of recording in one file |
 | Timelapse | One frame per piece, kept for the whole life of a world |
+
+## License
+
+[MIT](LICENSE). The Pretendard font in `NuriViewer/Assets/Resources/Fonts/` has its own license (SIL Open Font License 1.1), kept next to it.
