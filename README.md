@@ -71,7 +71,7 @@ Useful options:
 | `--config FILE` | Read settings from a TOML file |
 | `--set name=value` | Change a single resident setting |
 
-`python make_life.py --help` lists everything. Help text follows the computer's language (Korean or English); set `NURI_LANG=en` or `NURI_LANG=ko` to choose. Messages printed during a run are in Korean for now.
+`python make_life.py --help` lists everything. Help text follows the computer's language (Korean or English); set `NURI_LANG=en` or `NURI_LANG=ko` to choose. Messages printed during a run follow the same language.
 
 ## Watching it
 

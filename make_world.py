@@ -41,7 +41,7 @@ for _ in range(cfg.year):  # 빈 세계를 한 해 먼저 돌려 물과 흙이 �
     w.step()
 spot = (0, 0) if a.no_plants else w.sow()
 base = w.t
-print(f"첫 식물을 심은 곳: 줄 {spot[0]}, 칸 {spot[1]} (위도 {w.lat[spot]:+.2f})", flush=True)
+print(T(f"첫 식물을 심은 곳: 줄 {spot[0]}, 칸 {spot[1]} (위도 {w.lat[spot]:+.2f})", f"First plants sown at: row {spot[0]}, column {spot[1]} (latitude {w.lat[spot]:+.2f})"), flush=True)
 
 pic.save_png(out / "terrain.png", pic.to_u8(pic.terrain(w), 2 if a.size <= 256 else 1))
 
@@ -69,7 +69,7 @@ for step in range(1, a.years * cfg.year + 1):
         kinds.append(pic.kinds(w))
     if step % cfg.year == 0:
         r = rows[-1]
-        print(f"  {step // cfg.year}년: 식물이 있는 땅 {r['plant_land']:.0%}, 좋아하는 기온 {r.get('gene_temp_p05', 0):.0f}~{r.get('gene_temp_p95', 0):.0f}도, 폭 {r.get('gene_width_p05', 0):.0f}~{r.get('gene_width_p95', 0):.0f}, 물 욕심 {r.get('gene_thirst_p05', 0):.2f}~{r.get('gene_thirst_p95', 0):.2f}, 씨 버티기 {r.get('gene_dorm_p05', 0):.2f}~{r.get('gene_dorm_p95', 0):.2f}, 흙의 양분 {r['nutr_mean']:.2f}, 호수 {r['lake_land']:.0%} ({time.time() - t0:.0f}초)", flush=True)
+        print(T(f"  {step // cfg.year}년: 식물이 있는 땅 {r['plant_land']:.0%}, 좋아하는 기온 {r.get('gene_temp_p05', 0):.0f}~{r.get('gene_temp_p95', 0):.0f}도, 폭 {r.get('gene_width_p05', 0):.0f}~{r.get('gene_width_p95', 0):.0f}, 물 욕심 {r.get('gene_thirst_p05', 0):.2f}~{r.get('gene_thirst_p95', 0):.2f}, 씨 버티기 {r.get('gene_dorm_p05', 0):.2f}~{r.get('gene_dorm_p95', 0):.2f}, 흙의 양분 {r['nutr_mean']:.2f}, 호수 {r['lake_land']:.0%} ({time.time() - t0:.0f}초)", f"  year {step // cfg.year}: land with plants {r['plant_land']:.0%}, preferred temperature {r.get('gene_temp_p05', 0):.0f}~{r.get('gene_temp_p95', 0):.0f} deg, width {r.get('gene_width_p05', 0):.0f}~{r.get('gene_width_p95', 0):.0f}, thirst {r.get('gene_thirst_p05', 0):.2f}~{r.get('gene_thirst_p95', 0):.2f}, seed dormancy {r.get('gene_dorm_p05', 0):.2f}~{r.get('gene_dorm_p95', 0):.2f}, soil nutrients {r['nutr_mean']:.2f}, lakes {r['lake_land']:.0%} ({time.time() - t0:.0f} s)"), flush=True)
     if step in shots:
         views.append(pic.view(w))
         heats.append(pic.heat(w))
@@ -84,8 +84,10 @@ pic.save_png(out / "rain.png", pic.to_u8(pic.rainmap(w, rain_acc), big))
 (out / "summary.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 
 for r in rows[-4:]:
-    print(
+    print(T(
         f"{r['year']:.2f}년 계절 {r['season']:+.0f} | 땅 평균 {r['temp_land_mean']:5.1f}도 얼음 {r['frozen_land']:.0%} 눈 {r['snow_land']:.0%} | "
-        f"호수 {r['lake_land']:.1%} 젖은 땅 {r['wet_land']:.0%} 흙 물기 {r['soil_mean']:.2f} | 풀 평균 {r['grass_mean']:.2f} 푸른 땅 {r['green_land']:.0%}"
-    )
-print(f"땅 {w.land.mean():.0%}, {time.time() - t0:.0f}초 → {out}")
+        f"호수 {r['lake_land']:.1%} 젖은 땅 {r['wet_land']:.0%} 흙 물기 {r['soil_mean']:.2f} | 풀 평균 {r['grass_mean']:.2f} 푸른 땅 {r['green_land']:.0%}",
+        f"year {r['year']:.2f} season {r['season']:+.0f} | land mean {r['temp_land_mean']:5.1f} deg ice {r['frozen_land']:.0%} snow {r['snow_land']:.0%} | "
+        f"lakes {r['lake_land']:.1%} wet land {r['wet_land']:.0%} soil moisture {r['soil_mean']:.2f} | mean plants {r['grass_mean']:.2f} green land {r['green_land']:.0%}"
+    ))
+print(T(f"땅 {w.land.mean():.0%}, {time.time() - t0:.0f}초 → {out}", f"Land {w.land.mean():.0%}, {time.time() - t0:.0f} s → {out}"))

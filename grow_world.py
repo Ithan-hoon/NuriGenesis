@@ -32,7 +32,7 @@ if a.gpu:
     w.sow()
     for y in range(a.years):
         g.run(w.cfg.year)
-        print(f"  {y + 1}년 ({time.time() - t0:.0f}초)", flush=True)
+        print(T(f"  {y + 1}년 ({time.time() - t0:.0f}초)", f"  year {y + 1} ({time.time() - t0:.0f} s)"), flush=True)
 else:
     for _ in range(w.cfg.year):
         w.step()
@@ -40,10 +40,10 @@ else:
     for y in range(a.years):
         for _ in range(w.cfg.year):
             w.step()
-        print(f"  {y + 1}년 ({time.time() - t0:.0f}초)", flush=True)
+        print(T(f"  {y + 1}년 ({time.time() - t0:.0f}초)", f"  year {y + 1} ({time.time() - t0:.0f} s)"), flush=True)
 out = Path(a.out)
 out.mkdir(parents=True, exist_ok=True)
 f = out / f"planet_{a.size}_seed{a.seed}_y{a.years}{a.tag}.pkl"
 f.write_bytes(pickle.dumps(w))
 land = w.land
-print(f"식물만 {a.years}년 키움 ({time.time() - t0:.0f}초) → {f}: 땅 {land.sum()}칸, 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}", flush=True)
+print(T(f"식물만 {a.years}년 키움 ({time.time() - t0:.0f}초) → {f}: 땅 {land.sum()}칸, 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}", f"Grew plants only for {a.years} years ({time.time() - t0:.0f} s) → {f}: land {land.sum()} cells, land with plants {(w.plant[land] > 0).mean():.0%}, lush land {(w.plant[land] > 0.3).mean():.0%}"), flush=True)

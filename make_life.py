@@ -113,7 +113,7 @@ if pre.config:
     known = {x.dest for x in p._actions}
     for k in conf["run"]:
         if k not in known:
-            raise SystemExit(f"그런 실행 설정은 없다: {k}")
+            raise SystemExit(T(f"그런 실행 설정은 없다: {k}", f"No such run setting: {k}"))
     p.set_defaults(**conf["run"])  # 명령줄에 적은 것이 파일보다 먼저다
 a = p.parse_args()
 if a.world:
@@ -121,10 +121,10 @@ if a.world:
 
 if a.name and not a.cont:
     if a.name != a.name.strip() or a.name in (".", "..") or any(c in a.name for c in '/\\:*?"<>|'):
-        raise SystemExit(f"세상의 이름으로 쓸 수 없다 (폴더 이름이 된다): {a.name!r}")
+        raise SystemExit(T(f"세상의 이름으로 쓸 수 없다 (폴더 이름이 된다): {a.name!r}", f"Cannot be used as a world name (it becomes a folder name): {a.name!r}"))
     out = Path("runs") / a.name
     if out.exists() and any(out.iterdir()):
-        raise SystemExit(f"그 이름의 세상이 이미 있다: {out} (이으려면 --continue {out.as_posix()})")
+        raise SystemExit(T(f"그 이름의 세상이 이미 있다: {out} (이으려면 --continue {out.as_posix()})", f"A world with that name already exists: {out} (to continue it: --continue {out.as_posix()})"))
 else:
     out = Path(a.cont) if a.cont else Path(a.out) / (f"seed{a.seed}" if a.life_seed is None or a.life_seed == a.seed else f"seed{a.seed}_life{a.life_seed}")
 out.mkdir(parents=True, exist_ok=True)
@@ -135,26 +135,26 @@ saved = Path(a.world) if a.world else out / f"planet_{a.size}_y{a.plant_years}.p
 resumed, pause = None, None
 if a.cont:
     if a.set or a.resume:
-        raise SystemExit("멈춰 둔 실행을 이을 때는 수치를 바꾸거나 다른 상태를 읽을 수 없다 (--set, --resume)")
+        raise SystemExit(T("멈춰 둔 실행을 이을 때는 수치를 바꾸거나 다른 상태를 읽을 수 없다 (--set, --resume)", "When continuing a stopped run, settings cannot be changed and another state cannot be loaded (--set, --resume)"))
     if not (out / "pause.pkl").exists():
-        raise SystemExit(f"이을 것이 없다 (pause.pkl이 없다. 끝까지 돈 실행이거나 첫 반 해도 못 채운 실행이다): {out}")
+        raise SystemExit(T(f"이을 것이 없다 (pause.pkl이 없다. 끝까지 돈 실행이거나 첫 반 해도 못 채운 실행이다): {out}", f"Nothing to continue (no pause.pkl: the run finished, or did not reach its first half year): {out}"))
     pause = pickle.loads((out / "pause.pkl").read_bytes())
     w, resumed = pause.pop("world"), pause.pop("life")
     if getattr(resumed, "genome_width", resumed.genome.shape[1]) != life_mod.N_PARAMS:
-        raise SystemExit("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다. 이어 돌릴 수 없다.")
-    print(f"멈춘 자리에서 이음: {out} (주민을 올린 뒤 {pause['step'] / w.cfg.year:.2f}년, 주민 {len(resumed.genome)}마리)", flush=True)
+        raise SystemExit(T("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다. 이어 돌릴 수 없다.", "The saved residents' brains have a different shape from the current code. Cannot continue."))
+    print(T(f"멈춘 자리에서 이음: {out} (주민을 올린 뒤 {pause['step'] / w.cfg.year:.2f}년, 주민 {len(resumed.genome)}마리)", f"Continuing where it stopped: {out} (year {pause['step'] / w.cfg.year:.2f} after residents were placed, {len(resumed.genome)} residents)"), flush=True)
 elif a.resume:
     w, resumed = pickle.loads(Path(a.resume).read_bytes())
     g, k = resumed.genome, len(resumed.genome)
     if getattr(resumed, "genome_width", g.shape[1]) != life_mod.N_PARAMS:
-        raise SystemExit("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (눈과 행동이 바뀌었다). 이어 돌릴 수 없으니 새로 시작해야 한다.")
+        raise SystemExit(T("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (눈과 행동이 바뀌었다). 이어 돌릴 수 없으니 새로 시작해야 한다.", "The saved residents' brains have a different shape from the current code (sight and actions changed). Cannot continue; start a new run."))
     resumed.last_mind = np.zeros((k, life_mod.N_MIND), dtype=np.uint8)
     if not hasattr(resumed, "bitten"):
         resumed.bitten = np.zeros(k, dtype=bool)
-    print(f"이어서 돌림: {a.resume} ({w.t / w.cfg.year:.1f}년째, 주민 {k}마리)", flush=True)
+    print(T(f"이어서 돌림: {a.resume} ({w.t / w.cfg.year:.1f}년째, 주민 {k}마리)", f"Resuming: {a.resume} (world year {w.t / w.cfg.year:.1f}, {k} residents)"), flush=True)
 elif saved.exists():
     w = pickle.loads(saved.read_bytes())
-    print(f"저장해 둔 세계를 읽음: {saved}", flush=True)
+    print(T(f"저장해 둔 세계를 읽음: {saved}", f"Loaded a saved world: {saved}"), flush=True)
 else:
     pcfg = PlanetConfig(seed=a.seed, width=a.size, height=a.size, island=a.island)
     settings.apply(pcfg, conf["planet"], "세계")
@@ -166,32 +166,32 @@ else:
     for _ in range(a.plant_years * year):
         w.step()
     saved.write_bytes(pickle.dumps(w))
-    print(f"식물만 {a.plant_years}년 키움 ({time.time() - t0:.0f}초) → {saved}", flush=True)
+    print(T(f"식물만 {a.plant_years}년 키움 ({time.time() - t0:.0f}초) → {saved}", f"Grew plants only for {a.plant_years} years ({time.time() - t0:.0f} s) → {saved}"), flush=True)
 diff = settings.differences(w.cfg, conf["planet"])
 if diff:
-    print("주의: 가져다 쓴 세계는 설정 파일과 다른 값으로 만들어졌다 (세계의 값을 그대로 쓴다): " + "; ".join(diff), flush=True)
+    print(T("주의: 가져다 쓴 세계는 설정 파일과 다른 값으로 만들어졌다 (세계의 값을 그대로 쓴다): ", "Warning: the loaded world was made with values different from the settings file (the world's values are kept): ") + "; ".join(diff), flush=True)
 year = w.cfg.year
 land = w.land
 island = getattr(w, "island", np.zeros_like(land))
 if island.any():
-    print(f"섬: {island.sum()}칸 (본토 {(land & ~island).sum()}칸), 식물이 있는 섬 땅 {(w.plant[island] > 0).mean():.0%}", flush=True)
-print(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}, 흙의 양분 {w.nutr[land].mean():.2f}", flush=True)
+    print(T(f"섬: {island.sum()}칸 (본토 {(land & ~island).sum()}칸), 식물이 있는 섬 땅 {(w.plant[island] > 0).mean():.0%}", f"Island: {island.sum()} cells (mainland {(land & ~island).sum()} cells), island land with plants {(w.plant[island] > 0).mean():.0%}"), flush=True)
+print(T(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mean():.0%}, 우거진 땅 {(w.plant[land] > 0.3).mean():.0%}, 흙의 양분 {w.nutr[land].mean():.2f}", f"Before residents: land with plants {(w.plant[land] > 0).mean():.0%}, lush land {(w.plant[land] > 0.3).mean():.0%}, soil nutrients {w.nutr[land].mean():.2f}"), flush=True)
 
 sh = w.shallow
-print(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", flush=True)
+print(T(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", f"Shallow sea {sh.sum()} cells (land {land.sum()} cells), shallow sea with seaweed {(w.plant[sh] > 0).mean():.0%}, lush {(w.plant[sh] > 0.3).mean():.0%}, water-living gene: land {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / sea {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}"), flush=True)
 lcfg = LifeConfig(seed=a.seed if a.life_seed is None else a.life_seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body)
 settings.apply(lcfg, conf["life"], "주민")
 if not a.cont:
-    print(f"번호: 세계 {a.seed}, 주민 {lcfg.seed}", flush=True)
+    print(T(f"번호: 세계 {a.seed}, 주민 {lcfg.seed}", f"Numbers: world {a.seed}, residents {lcfg.seed}"), flush=True)
 if a.plant_energy is not None:
     lcfg.plant_energy = a.plant_energy
 for kv in a.set:
     k, v = kv.split("=")
     if not hasattr(lcfg, k):
-        raise SystemExit(f"그런 수치는 없다: {k}")
+        raise SystemExit(T(f"그런 수치는 없다: {k}", f"No such setting: {k}"))
     setattr(lcfg, k, type(getattr(lcfg, k))(float(v)))
 if a.set:
-    print("바꾼 수치: " + ", ".join(a.set), flush=True)
+    print(T("바꾼 수치: ", "Changed settings: ") + ", ".join(a.set), flush=True)
     (out / "changed.txt").write_text("\n".join(a.set), encoding="utf-8")
 life = resumed if a.cont else Life(w, lcfg)  # 멈춘 자리에서 이을 때는 저장한 주민과 그 설정을 그대로 쓴다
 if resumed is not None and not a.cont:
@@ -216,13 +216,13 @@ def code_stamp() -> dict:
 
 
 def code_name(c: dict) -> str:
-    return c["commit"][:7] + (" + 커밋하지 않은 고침" if c["dirty"] else "") if c["commit"] else "git 연동 안 됨"
+    return c["commit"][:7] + (T(" + 커밋하지 않은 고침", " + uncommitted changes") if c["dirty"] else "") if c["commit"] else T("git 연동 안 됨", "no git")
 
 
 code = code_stamp()
-print("코드: " + code_name(code) + ("" if code["commit"] else " (어느 코드로 돌았는지는 기록에 남지 않는다)"), flush=True)
+print(T("코드: ", "Code: ") + code_name(code) + ("" if code["commit"] else T(" (어느 코드로 돌았는지는 기록에 남지 않는다)", " (which code ran is not recorded)")), flush=True)
 if pause and pause.get("code") and pause["code"] != code:
-    print(f"주의: 멈추기 전과 코드가 다르다 (앞: {code_name(pause['code'])}, 지금: {code_name(code)}). 규칙이 바뀌었으면 앞과 뒤가 다른 세상이다.", flush=True)
+    print(T(f"주의: 멈추기 전과 코드가 다르다 (앞: {code_name(pause['code'])}, 지금: {code_name(code)}). 규칙이 바뀌었으면 앞과 뒤가 다른 세상이다.", f"Warning: the code differs from before the stop (before: {code_name(pause['code'])}, now: {code_name(code)}). If the rules changed, the two parts are different worlds."), flush=True)
 with open(out / "code.jsonl", "a" if a.cont else "w", encoding="utf-8") as f:  # 시작하거나 이을 때마다 한 줄: 어느 턴부터 어느 코드로 돌았나
     f.write(json.dumps({"step": pause["step"] if pause else 0, **code, "when": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False) + "\n")
 rec = None
@@ -285,7 +285,7 @@ def write_sample_state(to: Path, blob: bytes) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(to / "state.pkl.xz.tmp", to / "state.pkl.xz")
-    print(f"표본의 상태를 남김: {to.name} ({(to / 'state.pkl.xz').stat().st_size / 1e6:.0f}MB, 옆에서 {time.time() - t:.1f}초)", flush=True)
+    print(T(f"표본의 상태를 남김: {to.name} ({(to / 'state.pkl.xz').stat().st_size / 1e6:.0f}MB, 옆에서 {time.time() - t:.1f}초)", f"Saved the sample's state: {to.name} ({(to / 'state.pkl.xz').stat().st_size / 1e6:.0f}MB, {time.time() - t:.1f} s in the background)"), flush=True)
 
 
 def save_point(done: int) -> None:
@@ -315,7 +315,7 @@ def save_point(done: int) -> None:
         sample_job = threading.Thread(target=write_sample_state, args=(to, blob))
         sample_job.start()
     t_e = time.time()
-    print(f"저장 {t_e - t_a:.2f}초 (기록 파일 맞추기 {t_b - t_a:.2f}, 상태 묶기 {t_c - t_b:.2f}, 디스크에 쓰기 {t_d - t_c:.2f}, 표본의 상태 넘기기 {t_e - t_d:.2f}), {len(blob) / 1e6:.0f}MB, 주민 {life.n}마리", flush=True)
+    print(T(f"저장 {t_e - t_a:.2f}초 (기록 파일 맞추기 {t_b - t_a:.2f}, 상태 묶기 {t_c - t_b:.2f}, 디스크에 쓰기 {t_d - t_c:.2f}, 표본의 상태 넘기기 {t_e - t_d:.2f}), {len(blob) / 1e6:.0f}MB, 주민 {life.n}마리", f"Save {t_e - t_a:.2f} s (syncing the recording {t_b - t_a:.2f}, packing the state {t_c - t_b:.2f}, writing to disk {t_d - t_c:.2f}, handing off the sample's state {t_e - t_d:.2f}), {len(blob) / 1e6:.0f}MB, {life.n} residents"), flush=True)
     life.gpu = gpu
 
 
@@ -332,7 +332,7 @@ if a.gpu:
         from nuri.picture_gpu import Painter
 
         rec.painter = Painter(w, gw.dev)
-    print(f"그래픽카드로 계산: {gw.dev}", flush=True)
+    print(T(f"그래픽카드로 계산: {gw.dev}", f"Computing on the graphics card: {gw.dev}"), flush=True)
 first_step = pause["step"] + 1 if pause else 1
 if pieces and not pause:
     save_point(0)  # 주민을 올린 그 순간 (0해의 상태)
@@ -350,7 +350,7 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
     st = life.step()
     if life.n == 0 and not died_out:
         died_out = True
-        print(f"  *** 주민이 모두 죽음: {step / year:.2f}해 ({step}턴) ***", flush=True)
+        print(T(f"  *** 주민이 모두 죽음: {step / year:.2f}해 ({step}턴) ***", f"  *** All residents have died: year {step / year:.2f} (turn {step}) ***"), flush=True)
     for k, v in st.items():
         if k not in ("pop", "mean_gen", "max_gen"):
             acc[k] += v
@@ -358,7 +358,7 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
     if rec:
         rec.maybe_write(w, step) if pieces else rec.maybe_write(w)
     if island.any() and step == int(a.settle_year * year):
-        print(f"  섬으로 옮김: {life.settle(island, a.settlers, land & ~island)}마리", flush=True)
+        print(T(f"  섬으로 옮김: {life.settle(island, a.settlers, land & ~island)}마리", f"  Moved to the island: {life.settle(island, a.settlers, land & ~island)} residents"), flush=True)
     if step % half == 0:
         n = max(acc["pop_sum"], 1)
         moves = acc["forward"]
@@ -449,20 +449,23 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
         stats.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
         stats.flush()
         spawned_total += row["spawned"]
-        print(
+        print(T(
             f"  {row['year']:4.1f}년: 주민 {row['pop']:5d} (평균 {row['pop_mean']:.0f}), 보충 {row['spawned']:5d}, 출생 {row['births']:6d}, 굶음 {row['starved']:5d} (목마름 {row['thirst']:5d}, 빠짐 {row['drowned']:5d}), 늙음 {row['aged']:3d}, "
             f"세대 {row['mean_gen']:.0f}, 수명 {row['lifespan']:.0f}, 다 자란 크기 {row['size_gene']:.2f}, 태어날 때 {row['baby_gene']:.2f}, 지금 몸 {row['body']:.2f}, 다 자람 {row['grown']:.0%} 속도 {row['speed_gene']:.2f} 보폭 {row['stride']:.2f} | 헤엄 {row['swim_gene']:.2f}(위쪽 {row['swim_p95']:.2f}) 물기 {row['wet']:.2f} 천 스텝당 마심 {row['drinks']:.0f} 물속 {row['in_water']:.0%}(깊은 데 {row['in_deep']:.1%}) | 걷기 {row['move_share']:.0%} 입 {row['mouth_share']:.0%}(맞힘 {row['mouth_hit']:.0%}) 쉬기 {row['rest_share']:.0%} 번식 {row['repro_share']:.0%} 막힘 {row['blocked']:.0%} | "
             f"우거진 땅 {row['green_land']:.0%} 양분 {row['nutr']:.2f} 위도 {row['lat_min']:+.2f}~{row['lat_max']:+.2f} ({time.time() - t0:.0f}초)",
+            f"  year {row['year']:4.1f}: residents {row['pop']:5d} (mean {row['pop_mean']:.0f}), seeded {row['spawned']:5d}, births {row['births']:6d}, starved {row['starved']:5d} (thirst {row['thirst']:5d}, drowned {row['drowned']:5d}), old age {row['aged']:3d}, "
+            f"generation {row['mean_gen']:.0f}, lifespan {row['lifespan']:.0f}, adult size {row['size_gene']:.2f}, at birth {row['baby_gene']:.2f}, body now {row['body']:.2f}, grown {row['grown']:.0%} speed {row['speed_gene']:.2f} stride {row['stride']:.2f} | swim {row['swim_gene']:.2f}(top {row['swim_p95']:.2f}) moisture {row['wet']:.2f} drinks per 1000 steps {row['drinks']:.0f} in water {row['in_water']:.0%}(deep {row['in_deep']:.1%}) | walk {row['move_share']:.0%} mouth {row['mouth_share']:.0%}(hit {row['mouth_hit']:.0%}) rest {row['rest_share']:.0%} reproduce {row['repro_share']:.0%} blocked {row['blocked']:.0%} | "
+            f"lush land {row['green_land']:.0%} nutrients {row['nutr']:.2f} latitude {row['lat_min']:+.2f}~{row['lat_max']:+.2f} ({time.time() - t0:.0f} s)"),
             flush=True,
         )
-        print(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도, 후각 {row['nose_gene']:.2f}, 냄새 세기 {row['scent_gene']:.2f}, 살 냄새 나는 주민 {row['meaty']:.0%}", flush=True)
-        print(f"        털 {row['fur_gene']:.2f}, 추운 주민 {row['cold']:.0%}, 더운 주민 {row['hot']:.0%}, 추위·더위로 죽음 {row['temp_dead']}", flush=True)
-        print(f"        식성 {row['diet']:.2f} (풀 쪽 {row['diet_lo']:.0%}, 고기 쪽 {row['diet_hi']:.0%}), 주검이 있는 칸 {row['carcass_cells']}, 먹은 주검 {row['carrion']:.0f}, 독으로 죽음 {row['tox_dead']}, 내성 {row['tol'][0]:.2f}/{row['tol'][1]:.2f}/{row['tol'][2]:.2f}, 독 있는 식물 {row['toxic_plants']:.0%}", flush=True)
-        print(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸, 눈 {row['night_gene']:.2f} (밤눈 쪽 {row['night_eyes']:.0%}) | 흡수 {row['absorb_gene']:.2f} (위쪽 {row['absorb_top']:.2f}, 주민 하나가 턴마다 얻은 에너지 {row['absorbed']:.3f}) | 땅의 풀 평균 {row['plant_mean']:.2f}, 뿌리 평균 {row['root_land']:.2f}", flush=True)
-        print(f"        출산: 낳을 수 있는 몸 {row['can_repro']:.0%} | 낳으려다 못 낳음: 덜 자라서 {row['repro_small']}, 아직 약해서 {row['repro_tired']}, 낳으면 죽을 몸이라 {row['repro_lean']}", flush=True)
-        print(f"        입: 물고 있는 주민 {row['holding']:.1%}, 삼킴을 고른 턴 가운데 삼킨 것 {row['swallowed']}, 뱉기: 행동의 {row['spit_share']:.1%} (내려놓은 것 {row['spat']}), 뜯은 살 {row['torn']:.0f}", flush=True)
-        print(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", flush=True)
-        print(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", flush=True)
+        print(T(f"        앞으로 {row['move_share']:.0%}, 돌기 {row['turn_share']:.0%}, 입 {row['mouth_share']:.0%}, 쉬기 {row['rest_share']:.0%}, 번식 {row['repro_share']:.0%} | 시야각 {row['fov_gene']:.0f}도, 후각 {row['nose_gene']:.2f}, 냄새 세기 {row['scent_gene']:.2f}, 살 냄새 나는 주민 {row['meaty']:.0%}", f"        forward {row['move_share']:.0%}, turn {row['turn_share']:.0%}, mouth {row['mouth_share']:.0%}, rest {row['rest_share']:.0%}, reproduce {row['repro_share']:.0%} | field of view {row['fov_gene']:.0f} deg, nose {row['nose_gene']:.2f}, scent strength {row['scent_gene']:.2f}, residents smelling of meat {row['meaty']:.0%}"), flush=True)
+        print(T(f"        털 {row['fur_gene']:.2f}, 추운 주민 {row['cold']:.0%}, 더운 주민 {row['hot']:.0%}, 추위·더위로 죽음 {row['temp_dead']}", f"        fur {row['fur_gene']:.2f}, cold residents {row['cold']:.0%}, hot residents {row['hot']:.0%}, died of cold or heat {row['temp_dead']}"), flush=True)
+        print(T(f"        식성 {row['diet']:.2f} (풀 쪽 {row['diet_lo']:.0%}, 고기 쪽 {row['diet_hi']:.0%}), 주검이 있는 칸 {row['carcass_cells']}, 먹은 주검 {row['carrion']:.0f}, 독으로 죽음 {row['tox_dead']}, 내성 {row['tol'][0]:.2f}/{row['tol'][1]:.2f}/{row['tol'][2]:.2f}, 독 있는 식물 {row['toxic_plants']:.0%}", f"        diet {row['diet']:.2f} (plant side {row['diet_lo']:.0%}, meat side {row['diet_hi']:.0%}), cells with corpses {row['carcass_cells']}, corpse eaten {row['carrion']:.0f}, died of poison {row['tox_dead']}, tolerance {row['tol'][0]:.2f}/{row['tol'][1]:.2f}/{row['tol'][2]:.2f}, poisonous plants {row['toxic_plants']:.0%}"), flush=True)
+        print(T(f"        메모 칸 {row['memo_gene']:.2f}개, 가운데 층 {row['hid_gene']:.1f}칸, 눈 {row['night_gene']:.2f} (밤눈 쪽 {row['night_eyes']:.0%}) | 흡수 {row['absorb_gene']:.2f} (위쪽 {row['absorb_top']:.2f}, 주민 하나가 턴마다 얻은 에너지 {row['absorbed']:.3f}) | 땅의 풀 평균 {row['plant_mean']:.2f}, 뿌리 평균 {row['root_land']:.2f}", f"        memory cells {row['memo_gene']:.2f}, hidden units {row['hid_gene']:.1f}, eyes {row['night_gene']:.2f} (night-eyed {row['night_eyes']:.0%}) | absorption {row['absorb_gene']:.2f} (top {row['absorb_top']:.2f}, energy gained per resident per turn {row['absorbed']:.3f}) | mean plants on land {row['plant_mean']:.2f}, mean roots {row['root_land']:.2f}"), flush=True)
+        print(T(f"        출산: 낳을 수 있는 몸 {row['can_repro']:.0%} | 낳으려다 못 낳음: 덜 자라서 {row['repro_small']}, 아직 약해서 {row['repro_tired']}, 낳으면 죽을 몸이라 {row['repro_lean']}", f"        birth: bodies able to give birth {row['can_repro']:.0%} | tried and could not: not grown enough {row['repro_small']}, still weak {row['repro_tired']}, would die of it {row['repro_lean']}"), flush=True)
+        print(T(f"        입: 물고 있는 주민 {row['holding']:.1%}, 삼킴을 고른 턴 가운데 삼킨 것 {row['swallowed']}, 뱉기: 행동의 {row['spit_share']:.1%} (내려놓은 것 {row['spat']}), 뜯은 살 {row['torn']:.0f}", f"        mouth: residents holding something {row['holding']:.1%}, swallowed {row['swallowed']}, spit: {row['spit_share']:.1%} of actions (put down {row['spat']}), flesh torn {row['torn']:.0f}"), flush=True)
+        print(T(f"        물기: 행동의 {row['bite_share']:.1%} (맞힘 {row['bite_hit']:.0%}), 물려 죽음 {row['bitten_dead']}, 먹은 살 {row['flesh_eaten']:.0f} / 먹은 식물 {row['plant_eaten']:.0f}", f"        bite: {row['bite_share']:.1%} of actions (hit {row['bite_hit']:.0%}), killed by bites {row['bitten_dead']}, flesh eaten {row['flesh_eaten']:.0f} / plants eaten {row['plant_eaten']:.0f}"), flush=True)
+        print(T(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", f"        seaweed: on {(w.plant[sh] > 0).mean():.0%} of the shallow sea, residents in the sea {(~land[life.y, life.x]).mean() if life.n else 0:.0%}"), flush=True)
         if island.any():
             on = island[life.y, life.x]
             for name, m in (("본토", ~on), ("섬", on)):
@@ -470,9 +473,9 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
                     g = life.genome[m]
                     row[name] = {"pop": int(m.sum()), "size_gene": float(g[:, G_SIZE].mean()), "baby_gene": float(g[:, G_BABY].mean()), "body": float(life.body()[m].mean()), "swim": float(g[:, G_SWIM].mean()), "gen": float(life.gen[m].mean())}
                     r = row[name]
-                    print(f"        {name}: {r['pop']:5d}마리, 다 자란 크기 {r['size_gene']:.2f}, 태어날 때 {r['baby_gene']:.2f}, 지금 몸 {r['body']:.2f}, 헤엄 {r['swim']:.2f}, 세대 {r['gen']:.0f} | 우거진 땅 {(w.plant[island if name == '섬' else land & ~island] > 0.3).mean():.0%}", flush=True)
+                    print(T(f"        {name}: {r['pop']:5d}마리, 다 자란 크기 {r['size_gene']:.2f}, 태어날 때 {r['baby_gene']:.2f}, 지금 몸 {r['body']:.2f}, 헤엄 {r['swim']:.2f}, 세대 {r['gen']:.0f} | 우거진 땅 {(w.plant[island if name == '섬' else land & ~island] > 0.3).mean():.0%}", f"        {'island' if name == '섬' else 'mainland'}: {r['pop']:5d} residents, adult size {r['size_gene']:.2f}, at birth {r['baby_gene']:.2f}, body now {r['body']:.2f}, swim {r['swim']:.2f}, generation {r['gen']:.0f} | lush land {(w.plant[island if name == '섬' else land & ~island] > 0.3).mean():.0%}"), flush=True)
                 else:
-                    print(f"        {name}: 없음", flush=True)
+                    print(T(f"        {name}: 없음", f"        {'island' if name == '섬' else 'mainland'}: none"), flush=True)
         acc.clear()
         if rec and pieces:
             rec.end_piece()  # 조각의 경계는 저장의 경계와 같다
@@ -488,23 +491,24 @@ pic.save_png(out / "end.png", pic.to_u8(img, 3 if a.size <= 256 else 2))
 life.gpu = None  # 그래픽카드의 것은 저장하지 않는다
 (out / "state.pkl").write_bytes(pickle.dumps((w, life)))  # 다음에 여기서 이어서 돌릴 수 있게
 if sample_job is not None and sample_job.is_alive():
-    print("표본의 상태를 마저 쓰는 중...", flush=True)
+    print(T("표본의 상태를 마저 쓰는 중...", "Finishing the sample's state..."), flush=True)
     sample_job.join()
 if stopped:
     stop_file.unlink(missing_ok=True)
-    print(f"멈춤: 주민을 올린 뒤 {stop_at / year:.2f}년 ({stop_at}턴). 이으려면: python make_life.py --continue {out.as_posix()}", flush=True)
+    print(T(f"멈춤: 주민을 올린 뒤 {stop_at / year:.2f}년 ({stop_at}턴). 이으려면: python make_life.py --continue {out.as_posix()}", f"Stopped: year {stop_at / year:.2f} after residents were placed (turn {stop_at}). To continue: python make_life.py --continue {out.as_posix()}"), flush=True)
 else:
     (out / "pause.pkl").unlink(missing_ok=True)
 if life.seed_off_step >= 0:
-    print(f"창세 보충이 꺼진 때: 주민을 올린 뒤 {life.seed_off_step / year:.2f}년")
+    print(T(f"창세 보충이 꺼진 때: 주민을 올린 뒤 {life.seed_off_step / year:.2f}년", f"Seeding turned off: year {life.seed_off_step / year:.2f} after residents were placed"))
 cap_step = getattr(life, "seed_cap_step", -1)
 if cap_step >= 0:
-    print(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년")
+    print(T(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년", f"Seeding reached its limit and stopped: year {cap_step / year:.2f} after residents were placed"))
+OUTCOME_EN = {"멈춤": "stopped", "멸망": "extinct", "살아 있음": "alive"}
 result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(spawned_total)}
 (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-print(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)")
+print(T(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)", f"Result: {OUTCOME_EN[result['outcome']]} ({result['years_run']:.2f} years after residents were placed, {life.n} residents, {result['spawned']} residents added by seeding)"))
 stats.close()
 if a.years > 0:  # 길이를 정하고 돈 실행은 전처럼 life.json 도 남긴다
     rows = [json.loads(line) for f in stats_files() for line in f.read_text(encoding="utf-8").splitlines() if line]
     (out / "life.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-print(f"끝: {time.time() - t0:.0f}초 → {out}")
+print(T(f"끝: {time.time() - t0:.0f}초 → {out}", f"Done: {time.time() - t0:.0f} s → {out}"))
