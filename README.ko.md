@@ -102,3 +102,7 @@ python -m venv .venv
 ## 라이선스
 
 [MIT](LICENSE). `NuriViewer/Assets/Resources/Fonts/`의 Pretendard 글꼴은 따로다 (SIL Open Font License 1.1, 허락 글이 옆에 있다).
+
+## 연락처
+
+이동훈 (ithan): ithan9237@gmail.com

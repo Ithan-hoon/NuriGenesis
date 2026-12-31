@@ -102,3 +102,7 @@ The viewer uses the [Pretendard](https://github.com/orioncactus/pretendard) font
 ## License
 
 [MIT](LICENSE). The Pretendard font in `NuriViewer/Assets/Resources/Fonts/` has its own license (SIL Open Font License 1.1), kept next to it.
+
+## Contact
+
+Donghoon Lee (ithan): ithan9237@gmail.com
