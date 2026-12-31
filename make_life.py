@@ -350,6 +350,7 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
     st = life.step()
     if life.n == 0 and not died_out:
         died_out = True
+        life.seeding = False  # 주민이 0이 되면 끝이다: 보충이 켜져 있었어도 (놓을 땅이 없어 못 채운 것) 그 뒤로는 넣지 않는다. 이 반 해의 끝에서 멈춘다
         print(T(f"  *** 주민이 모두 죽음: {step / year:.2f}해 ({step}턴) ***", f"  *** All residents have died: year {step / year:.2f} (turn {step}) ***"), flush=True)
     for k, v in st.items():
         if k not in ("pop", "mean_gen", "max_gen"):
@@ -504,7 +505,7 @@ cap_step = getattr(life, "seed_cap_step", -1)
 if cap_step >= 0:
     print(T(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년", f"Seeding reached its limit and stopped: year {cap_step / year:.2f} after residents were placed"))
 OUTCOME_EN = {"멈춤": "stopped", "멸망": "extinct", "살아 있음": "alive"}
-result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(spawned_total)}
+result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 or died_out else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(spawned_total)}
 (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 print(T(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)", f"Result: {OUTCOME_EN[result['outcome']]} ({result['years_run']:.2f} years after residents were placed, {life.n} residents, {result['spawned']} residents added by seeding)"))
 stats.close()
