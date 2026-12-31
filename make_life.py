@@ -469,14 +469,14 @@ for step in itertools.count(first_step) if a.years == 0 else range(first_step, a
         print(T(f"        해초: 얕은 바다의 {(w.plant[sh] > 0).mean():.0%}에 있음, 바다에 있는 주민 {(~land[life.y, life.x]).mean() if life.n else 0:.0%}", f"        seaweed: on {(w.plant[sh] > 0).mean():.0%} of the shallow sea, residents in the sea {(~land[life.y, life.x]).mean() if life.n else 0:.0%}"), flush=True)
         if island.any():
             on = island[life.y, life.x]
-            for name, m in (("본토", ~on), ("섬", on)):
+            for name, m in (("mainland", ~on), ("island", on)):  # 통계에 적히는 이름
                 if m.any():
                     g = life.genome[m]
                     row[name] = {"pop": int(m.sum()), "size_gene": float(g[:, G_SIZE].mean()), "baby_gene": float(g[:, G_BABY].mean()), "body": float(life.body()[m].mean()), "swim": float(g[:, G_SWIM].mean()), "gen": float(life.gen[m].mean())}
                     r = row[name]
-                    print(T(f"        {name}: {r['pop']:5d}마리, 다 자란 크기 {r['size_gene']:.2f}, 태어날 때 {r['baby_gene']:.2f}, 지금 몸 {r['body']:.2f}, 헤엄 {r['swim']:.2f}, 세대 {r['gen']:.0f} | 우거진 땅 {(w.plant[island if name == '섬' else land & ~island] > 0.3).mean():.0%}", f"        {'island' if name == '섬' else 'mainland'}: {r['pop']:5d} residents, adult size {r['size_gene']:.2f}, at birth {r['baby_gene']:.2f}, body now {r['body']:.2f}, swim {r['swim']:.2f}, generation {r['gen']:.0f} | lush land {(w.plant[island if name == '섬' else land & ~island] > 0.3).mean():.0%}"), flush=True)
+                    print(T(f"        {'섬' if name == 'island' else '본토'}: {r['pop']:5d}마리, 다 자란 크기 {r['size_gene']:.2f}, 태어날 때 {r['baby_gene']:.2f}, 지금 몸 {r['body']:.2f}, 헤엄 {r['swim']:.2f}, 세대 {r['gen']:.0f} | 우거진 땅 {(w.plant[island if name == 'island' else land & ~island] > 0.3).mean():.0%}", f"        {name}: {r['pop']:5d} residents, adult size {r['size_gene']:.2f}, at birth {r['baby_gene']:.2f}, body now {r['body']:.2f}, swim {r['swim']:.2f}, generation {r['gen']:.0f} | lush land {(w.plant[island if name == 'island' else land & ~island] > 0.3).mean():.0%}"), flush=True)
                 else:
-                    print(T(f"        {name}: 없음", f"        {'island' if name == '섬' else 'mainland'}: none"), flush=True)
+                    print(T(f"        {'섬' if name == 'island' else '본토'}: 없음", f"        {name}: none"), flush=True)
         acc.clear()
         if rec and pieces:
             rec.end_piece()  # 조각의 경계는 저장의 경계와 같다
@@ -504,10 +504,10 @@ if life.seed_off_step >= 0:
 cap_step = getattr(life, "seed_cap_step", -1)
 if cap_step >= 0:
     print(T(f"보충의 한도에 닿아 멈춘 때: 주민을 올린 뒤 {cap_step / year:.2f}년", f"Seeding reached its limit and stopped: year {cap_step / year:.2f} after residents were placed"))
-OUTCOME_EN = {"멈춤": "stopped", "멸망": "extinct", "살아 있음": "alive"}
-result = {"outcome": "멈춤" if stopped else "멸망" if life.n == 0 or died_out else "살아 있음", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(spawned_total)}
+OUTCOME_KO = {"stopped": "멈춤", "extinct": "멸망", "alive": "살아 있음"}  # result.json 에는 영어로 적는다
+result = {"outcome": "stopped" if stopped else "extinct" if life.n == 0 or died_out else "alive", "years_run": life.step_count / year, "pop": life.n, "seed_off_year": life.seed_off_step / year if life.seed_off_step >= 0 else None, "seed_cap_year": cap_step / year if cap_step >= 0 else None, "spawned": int(spawned_total)}
 (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-print(T(f"결과: {result['outcome']} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)", f"Result: {OUTCOME_EN[result['outcome']]} ({result['years_run']:.2f} years after residents were placed, {life.n} residents, {result['spawned']} residents added by seeding)"))
+print(T(f"결과: {OUTCOME_KO[result['outcome']]} (주민을 올린 뒤 {result['years_run']:.2f}년, 주민 {life.n}마리, 보충으로 넣은 주민 {result['spawned']}마리)", f"Result: {result['outcome']} ({result['years_run']:.2f} years after residents were placed, {life.n} residents, {result['spawned']} residents added by seeding)"))
 stats.close()
 if a.years > 0:  # 길이를 정하고 돈 실행은 전처럼 life.json 도 남긴다
     rows = [json.loads(line) for f in stats_files() for line in f.read_text(encoding="utf-8").splitlines() if line]
