@@ -201,7 +201,7 @@ if resumed is not None and not a.cont:
         k, v = kv.split("=")
         setattr(life.cfg, k, type(getattr(lcfg, k))(float(v)))
 if not a.cont:
-    settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=f"이 실행에 쓰인 값 전부 ({out.as_posix()})")  # 기록 옆에 그때의 설정을 남긴다
+    settings.dump(out / "config.toml", w.cfg, life.cfg, vars(a), title=T(f"이 실행에 쓰인 값 전부 ({out.as_posix()})", f"All the values used in this run ({out.as_posix()})"))  # 기록 옆에 그때의 설정을 남긴다
 
 
 def code_stamp() -> dict:

@@ -20,6 +20,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from nuri import lang
 from nuri.lang import T
 
 NAMES = {"run": "run", "world": "planet", "life": "life", "genes": "life"}
@@ -68,6 +69,25 @@ GROUP_NAMES = {
 RUN_OWNS = {"planet": ("seed", "width", "height", "island"), "life": ("seed", "init_pop", "min_pop", "body_mode")}
 # 실행 묶음에 적지 않는 것 (어디에 쓰고 어디서 잇는지는 그때그때 다르다)
 RUN_SKIP = ("config", "set", "out", "name", "resume", "plant_energy", "cont")
+# 실행 묶음의 뜻 (한국어, 영어). 세계와 주민의 뜻은 docs/설정_목록.md에 있다
+RUN_NOTES = {
+    "years": ("주민을 올린 뒤 돌릴 햇수. 0이면 끝을 정하지 않는다 (시험으로 짧게 돌릴 때는 명령줄에 --years 40)", "Years to run after residents are placed. 0 = no end (for a short test, pass --years 40 on the command line)"),
+    "recent_gb": ("최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다", "Keep only this much of the recent recording (GB). Beyond that, the oldest pieces are deleted first"),
+    "sample_every": ("이 햇수마다 표본을 남긴다 (표본은 지우지 않는다)", "Keep a sample every this many years (samples are never deleted)"),
+    "sample_years": ("표본 하나의 길이 (해)", "Length of one sample (years)"),
+    "stats_years": ("반 해 통계를 이 햇수마다 새 파일로 나눠 적는다 (stats/y000000.jsonl, y001000.jsonl ...)", "Half-year statistics start a new file every this many years (stats/y000000.jsonl, y001000.jsonl ...)"),
+}
+HEAD = (
+    ("누리 설정 파일", "Nuri settings file"),
+    ("이름 위의 줄이 그 값의 뜻이다. 지운 값은 코드의 기본값으로 돈다.", "The line above each name says what the value means. A value you delete runs on the code's default."),
+    ("쓰는 법: python make_life.py --config 이_파일", "How to use: python make_life.py --config this_file"),
+)
+
+
+def _say(pair, lang_code=None) -> str:
+    """(한국어, 영어) 가운데 하나. 영어가 비어 있으면 한국어."""
+    ko, en = pair
+    return ko if (lang_code or lang.LANG) == "ko" or not en else en
 
 
 def load(path) -> dict:
@@ -121,7 +141,7 @@ def differences(cfg, values: dict) -> list:
 
 
 def _catalog() -> dict:
-    """docs/설정_목록.md에서 분류와 뜻을 읽는다: {(종류, 이름): (맨 위 묶음, 묶음, 뜻)}"""
+    """docs/설정_목록.md에서 분류와 뜻을 읽는다: {(종류, 이름): (맨 위 묶음, 묶음, (뜻, 영어 뜻))}"""
     found = {}
     if not CATALOG.exists():
         return found
@@ -134,7 +154,7 @@ def _catalog() -> dict:
         elif line.startswith("| `") and top in TOPS:
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             name = cells[0].strip("`")
-            found.setdefault((TOPS[top], name), (top, group, cells[2] if len(cells) > 2 else ""))
+            found.setdefault((TOPS[top], name), (top, group, (cells[2] if len(cells) > 2 else "", cells[4] if len(cells) > 4 else "")))
     return found
 
 
@@ -161,10 +181,12 @@ def _value(v) -> str:
 def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
     """지금의 설정을 전부 파일로 적는다. 분류와 뜻은 docs/설정_목록.md에서, 거기 없으면 코드의 주석에서 가져온다."""
     cat = _catalog()
-    lines = ["# 누리 설정 파일" + (f": {title}" if title else ""), "# 이름 위의 줄이 그 값의 뜻이다. 지운 값은 코드의 기본값으로 돈다.", "# 쓰는 법: python make_life.py --config 이_파일", ""]
+    lines = ["# " + _say(HEAD[0]) + (f": {title}" if title else ""), "# " + _say(HEAD[1]), "# " + _say(HEAD[2]), ""]
     lines.append("[run]")
     for k, v in run.items():
         if k not in RUN_SKIP and v is not None:
+            if k in RUN_NOTES:
+                lines.append("# " + _say(RUN_NOTES[k]))
             lines.append(f"{k} = {_value(v)}")
     lines.append("")
     rank = {key: i for i, key in enumerate(cat)}  # 문서에 적힌 차례대로 적는다
@@ -174,8 +196,8 @@ def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
         for f in dataclasses.fields(cfg):
             if f.name in RUN_OWNS[kind]:
                 continue
-            top, group, meaning = cat.get((kind, f.name), ("세계" if kind == "planet" else "주민", "그 밖", notes.get(f.name, "")))
-            groups.setdefault((top, group), []).append((rank.get((kind, f.name), len(rank)), f.name, meaning or notes.get(f.name, ""), getattr(cfg, f.name)))
+            top, group, meaning = cat.get((kind, f.name), ("세계" if kind == "planet" else "주민", "그 밖", (notes.get(f.name, ""), "")))
+            groups.setdefault((top, group), []).append((rank.get((kind, f.name), len(rank)), f.name, _say(meaning) or notes.get(f.name, ""), getattr(cfg, f.name)))
     for (top, group), items in sorted(groups.items(), key=lambda g: min(x[0] for x in g[1])):
         lines.append(f"[{OLD_NAMES.get(top, top)}.{GROUP_NAMES[group]}]" if group in GROUP_NAMES else f'[{OLD_NAMES.get(top, top)}."{group}"]')
         for _, name, meaning, v in sorted(items):
@@ -184,3 +206,43 @@ def dump(path, pcfg, lcfg, run: dict, title: str = "") -> None:
             lines.append(f"{name} = {_value(v)}")
         lines.append("")
     Path(path).write_text("\n".join(lines), encoding="utf-8")
+
+
+def relabel(path, lang_code: str) -> int:
+    """설정 파일의 설명 글 (# 줄)만 고른 말로 다시 적는다. 값과 차례는 그대로 둔다. 바꾼 줄 수를 돌려준다."""
+    cat = _catalog()
+    p = Path(path)
+    lines = p.read_text(encoding="utf-8").splitlines()
+    heads = {ko: i for i, (ko, en) in enumerate(HEAD)} | {en: i for i, (ko, en) in enumerate(HEAD)}
+    kind, changed = "", 0
+    for i, line in enumerate(lines):
+        if i < 3 and line.startswith("# "):
+            body, _, tail = line[2:].partition(": ")
+            key = body if body in heads else line[2:]
+            if key in heads:
+                new = "# " + _say(HEAD[heads[key]], lang_code) + (f": {tail}" if key == body and tail else "")
+                changed += new != line
+                lines[i] = new
+            continue
+        m = re.match(r"\[([^.\]]+)", line)
+        if m:
+            kind = TOPS.get(m.group(1), "")
+            continue
+        m = re.match(r"(\w+) = ", line)
+        if not m or i == 0 or not lines[i - 1].startswith("# "):
+            continue
+        pair = RUN_NOTES.get(m.group(1)) if kind == "run" else cat.get((kind, m.group(1)), ("", "", None))[2]
+        if pair and _say(pair, lang_code):
+            new = "# " + _say(pair, lang_code)
+            changed += new != lines[i - 1]
+            lines[i - 1] = new
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return changed
+
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) != 3 or sys.argv[2] not in ("ko", "en"):
+        raise SystemExit(T("쓰는 법: python -m nuri.settings 설정_파일 ko|en  (설명 글만 그 말로 다시 적는다)", "Usage: python -m nuri.settings settings_file ko|en  (rewrites only the comment lines in that language)"))
+    print(T(f"설명 글 {relabel(sys.argv[1], sys.argv[2])}줄을 바꿨다", f"Rewrote {relabel(sys.argv[1], sys.argv[2])} comment lines"))
