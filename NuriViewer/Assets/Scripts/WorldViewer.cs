@@ -1488,6 +1488,7 @@ public class WorldViewer : MonoBehaviour
         Event ev = Event.current;
         if (!active) return;
         GUI.matrix = Matrix4x4.Scale(new Vector3(UiScale, UiScale, 1f));   // 화면 전체 (지도, 단추, 글)를 같은 배율로 키운다
+        if (ev.type == EventType.Repaint) GUI.tooltip = "";   // 지난 그림에서 남은 단추 설명을 지운다 (마우스가 단추 위에 있으면 이번 그림에서 다시 적힌다)
 
         if (font != null)
         {
