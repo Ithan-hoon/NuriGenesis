@@ -1751,7 +1751,7 @@ public class WorldViewer : MonoBehaviour
                 if (selIndex >= 0)
                 {
                     GUI.Label(new Rect(sx, sy, 300f, 22f), T("주민 #", "Resident #") + now.id[selIndex] + T("   세대 ", "   gen ") + now.gen[selIndex] + (version >= 21 ? (now.grown[selIndex] / 255f < reproGrown ? T("   미성년", "   juvenile") : T("   성체", "   adult")) : ""));
-                    if (GUI.Button(new Rect(sx + sw - 56f, sy, 56f, 20f), T("놓기", "Release"))) { selectedId = -1; spectate = false; }
+                    if (GUI.Button(new Rect(sx + sw - 74f, sy, 74f, 20f), T("놓기", "Release"))) { selectedId = -1; spectate = false; }
                     // 뇌 (시각·신경망·행동·기억·후각), 그 아래 막대들. 창이 낮으면 세로로 굴린다.
                     float contentH = (version >= 8 ? BrainH + 8f : 0f) + (version >= 11 ? StatsH : 30f);
                     var view = new Rect(mainRect.xMax + 2f, sy + 28f, sideW - 2f, mainRect.yMax - sy - 28f);
