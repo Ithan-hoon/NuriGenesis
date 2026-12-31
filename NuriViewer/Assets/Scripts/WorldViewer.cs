@@ -30,7 +30,7 @@ public class WorldViewer : MonoBehaviour
 
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
-    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min", OverWaitKey = "nuri_over_wait", LapseFpsKey = "nuri_over_lapse_fps", LapseLoopKey = "nuri_over_lapse_loop";
+    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min", OverWaitKey = "nuri_over_wait", LapseFpsKey = "nuri_over_lapse_fps", LapseLoopKey = "nuri_over_lapse_loop", UiScaleKey = "nuri_ui_scale";
     static bool english = false;   // 설정 창에서 고른다
     static string T(string ko, string en) { return english ? en : ko; }
     const int FileHead = 4 + 5 * 4;
@@ -121,6 +121,11 @@ public class WorldViewer : MonoBehaviour
     float overAt = 0f;           // 멸망 글을 띄운 때
     float overWait = 10f;        // 멸망 글을 이만큼 띄워 둔 뒤 타임랩스로 넘어간다 (초). 설정 창에서 바꾼다
     float lapseFps = 8f;         // 멸망 뒤 타임랩스의 빠르기 (초당 장면 수, 한 장면이 반 해). 설정 창에서 바꾼다
+    // 화면의 크기에 맞춰 단추와 글을 키운다: 세로 1080을 1배로 보고 0.25 단위로 (4K면 2배). uiUser는 설정 창에서 그 위에 곱하는 값
+    float uiUser = 1f;
+    float UiScale { get { return Mathf.Max(0.5f, Mathf.Round(Mathf.Max(1f, Screen.height / 1080f) * 4f) / 4f * uiUser); } }
+    float SW { get { return Screen.width / UiScale; } }    // 키우기 전의 눈금으로 본 화면 너비 (화면의 자리는 모두 이 눈금으로 잡는다)
+    float SH { get { return Screen.height / UiScale; } }
     bool lapseLoop = false;      // 멸망 뒤 타임랩스: 꺼짐 = 한 번 틀고 마지막 장면에 멈춤, 켜짐 = 되풀이
     string overLapse = "";       // 틀고 있는 타임랩스 파일 (못 틀었으면 멸망 글에 머무는 기록)
     float overLived = 0f; int overGen = 0;   // 멸망 글에 적을 산 해 (세계가 시작한 때부터, 왼쪽 위와 같게)와 세대. 멸망 글이 처음 뜰 때 한 번 정한다
@@ -155,6 +160,7 @@ public class WorldViewer : MonoBehaviour
         overWait = Mathf.Clamp(PlayerPrefs.GetFloat(OverWaitKey, 10f), 3f, 60f);
         lapseFps = Mathf.Clamp(PlayerPrefs.GetFloat(LapseFpsKey, 8f), 1f, 32f);
         lapseLoop = PlayerPrefs.GetInt(LapseLoopKey, 0) == 1;
+        uiUser = Mathf.Clamp(PlayerPrefs.GetFloat(UiScaleKey, 1f), 0.5f, 2f);
         // 글꼴: Pretendard (SIL Open Font License 1.1, Assets/Resources/Fonts 에 허락 글과 같이 있다). 컴퓨터에 깔린 글꼴은 쓰지 않는다
         font = Resources.Load<Font>("Fonts/Pretendard-Regular");
         white = Texture2D.whiteTexture;
@@ -1481,6 +1487,7 @@ public class WorldViewer : MonoBehaviour
     {
         Event ev = Event.current;
         if (!active) return;
+        GUI.matrix = Matrix4x4.Scale(new Vector3(UiScale, UiScale, 1f));   // 화면 전체 (지도, 단추, 글)를 같은 배율로 키운다
 
         if (font != null)
         {
@@ -1493,7 +1500,7 @@ public class WorldViewer : MonoBehaviour
         const float pad = 8f, topH = 30f, timeH = 26f, sideFull = 432f, mmS = 200f;
         var panelCol = new Color(0.07f, 0.07f, 0.08f, 1f);
         var floatCol = new Color(0.05f, 0.05f, 0.06f, 0.88f);
-        Fill(new Rect(0, 0, Screen.width, Screen.height), panelCol);
+        Fill(new Rect(0, 0, SW, SH), panelCol);
         GUI.color = Color.white;
 
         bool ready = fs != null && frameCount > 0;
@@ -1504,7 +1511,7 @@ public class WorldViewer : MonoBehaviour
         if (!(ready && selectedId >= 0 && now.index.TryGetValue(selectedId, out selIndex))) selIndex = -1;
         float sideW = ready && selectedId >= 0 ? sideFull : 0f;
 
-        var mainRect = new Rect(0f, topH, Mathf.Max(64f, Screen.width - sideW), Mathf.Max(64f, Screen.height - topH - timeH));
+        var mainRect = new Rect(0f, topH, Mathf.Max(64f, SW - sideW), Mathf.Max(64f, SH - topH - timeH));
         mainW = mainRect.width; mainH = mainRect.height;
         if (ready) cellPx = zoom * Mathf.Max(mainW / width, mainH / height);   // 확대 1 = 세계가 화면을 꼭 채움 (되풀이되어 보이지 않게)
         float spanU = ready ? mainW / (cellPx * width) : 1f, spanV = ready ? mainH / (cellPx * height) : 1f;
@@ -1601,9 +1608,9 @@ public class WorldViewer : MonoBehaviour
         GUI.EndGroup();
 
         // ---- 위 띠: 지금이 언제인지, 주민 수, 기록·설명 버튼
-        Fill(new Rect(0, 0, Screen.width, topH), panelCol);
+        Fill(new Rect(0, 0, SW, topH), panelCol);
         GUI.color = Color.white;
-        GUILayout.BeginArea(new Rect(pad, 3f, Screen.width - 2f * pad, topH - 4f));
+        GUILayout.BeginArea(new Rect(pad, 3f, SW - 2f * pad, topH - 4f));
         GUILayout.BeginHorizontal();
         if (ready)
         {
@@ -1631,20 +1638,20 @@ public class WorldViewer : MonoBehaviour
         GUILayout.EndArea();
         if (ready)
         {
-            if (version >= 3 && IconButton(new Rect(Screen.width - pad - 110f, 2f, 34f, 26f), IcCam, T("관전 카메라 (알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다)", "Spectator camera (picks a resident to follow, moves on when it dies)"), spectate))
+            if (version >= 3 && IconButton(new Rect(SW - pad - 110f, 2f, 34f, 26f), IcCam, T("관전 카메라 (알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다)", "Spectator camera (picks a resident to follow, moves on when it dies)"), spectate))
             {
                 spectate = !spectate; specGoneAt = -1f;
                 if (spectate && !now.index.ContainsKey(selectedId)) selectedId = -1;   // 죽은 주민을 붙들고 있었으면 바로 새로 고른다
             }
-            if (IconButton(new Rect(Screen.width - pad - 72f, 2f, 34f, 26f), IcWhole, T("전체 보기", "Whole world"), false)) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; spectate = false; }
-            if (IconButton(new Rect(Screen.width - pad - 34f, 2f, 34f, 26f), IcNear, T("가까이", "Zoom in"), false)) zoom = Mathf.Max(zoom, 6f);
+            if (IconButton(new Rect(SW - pad - 72f, 2f, 34f, 26f), IcWhole, T("전체 보기", "Whole world"), false)) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; spectate = false; }
+            if (IconButton(new Rect(SW - pad - 34f, 2f, 34f, 26f), IcNear, T("가까이", "Zoom in"), false)) zoom = Mathf.Max(zoom, 6f);
         }
 
         if (ready)
         {
             // ---- 맨 아래: 시간 줄
             float ty = mainRect.yMax;
-            var barRect = new Rect(pad + 196f, ty + 7f, Screen.width - 2f * pad - 196f, 14f);
+            var barRect = new Rect(pad + 196f, ty + 7f, SW - 2f * pad - 196f, 14f);
             if (IsLapse)
             {
                 // 타임랩스: 반 해에 한 장이라 두 철이 번갈아 나온다. 한 철만 골라 볼 수 있다 (이름은 장면에서 읽는다)
@@ -1894,8 +1901,8 @@ public class WorldViewer : MonoBehaviour
         var dimCol = new Color(0f, 0f, 0f, 0.5f); var winCol = new Color(0.07f, 0.07f, 0.08f, 0.98f); var edgeCol = new Color(0.45f, 0.45f, 0.48f); var onCol = new Color(1f, 0.9f, 0.3f);
         if (showMenu)
         {
-            var mr = new Rect(Screen.width / 2f - 140f, Screen.height / 2f - 115f, 280f, 230f);
-            Fill(new Rect(0, 0, Screen.width, Screen.height), dimCol);
+            var mr = new Rect(SW / 2f - 140f, SH / 2f - 115f, 280f, 230f);
+            Fill(new Rect(0, 0, SW, SH), dimCol);
             Fill(mr, winCol);
             Outline(mr, edgeCol, 1f);
             Head(mr.x + 16f, mr.y + 10f, T("메뉴", "Menu"));
@@ -1917,8 +1924,8 @@ public class WorldViewer : MonoBehaviour
         // ---- 설정 창 (메뉴의 "설정"): 설정들만 모아 놓는다. 세상의 설정 (TOML)도 나중에 여기에
         if (showSettings)
         {
-            var sr = new Rect(Screen.width / 2f - 190f, Screen.height / 2f - 275f, 380f, 550f);
-            Fill(new Rect(0, 0, Screen.width, Screen.height), dimCol);
+            var sr = new Rect(SW / 2f - 190f, SH / 2f - 300f, 380f, 600f);
+            Fill(new Rect(0, 0, SW, SH), dimCol);
             Fill(sr, winCol);
             Outline(sr, edgeCol, 1f);
             Head(sr.x + 16f, sr.y + 10f, T("설정", "Settings"));
@@ -1966,15 +1973,20 @@ public class WorldViewer : MonoBehaviour
             if (GUI.Button(ll, new GUIContent(T("되풀이", "Loop"), T("타임랩스를 끝까지 틀면 처음부터 다시 튼다", "Starts the timelapse over when it reaches the end")))) { lapseLoop = true; PlayerPrefs.SetInt(LapseLoopKey, 1); if (overPhase == 3 && IsLapse) { overPhase = 2; playing = true; pos = 0f; } }
             if (ev.type == EventType.Repaint) Outline(lapseLoop ? ll : lo, onCol, 2f);
 
-            if (GUI.Button(new Rect(x1, y0 + 460f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
-            if (GUI.Button(new Rect(x2, y0 + 460f, hw, 30f), T("닫기", "Close"))) showSettings = false;
+            // 화면의 크기: 단추와 글의 배율 (화면 세로에 맞춘 값에 곱한다). 끄는 동안 화면이 같이 움직이지 않게 막대가 아니라 단추로
+            GUI.Label(new Rect(x1, y0 + 448f, sw - 96f, 30f), string.Format(T("단추와 글의 크기: {0:0.##}배 (지금 {1:0.##}배)", "Size of buttons and text: x{0:0.##} (now x{1:0.##})"), uiUser, UiScale));
+            if (GUI.Button(new Rect(x1 + sw - 92f, y0 + 448f, 44f, 30f), "-")) { uiUser = Mathf.Max(0.5f, uiUser - 0.25f); PlayerPrefs.SetFloat(UiScaleKey, uiUser); }
+            if (GUI.Button(new Rect(x1 + sw - 44f, y0 + 448f, 44f, 30f), "+")) { uiUser = Mathf.Min(2f, uiUser + 0.25f); PlayerPrefs.SetFloat(UiScaleKey, uiUser); }
+
+            if (GUI.Button(new Rect(x1, y0 + 506f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
+            if (GUI.Button(new Rect(x2, y0 + 506f, hw, 30f), T("닫기", "Close"))) showSettings = false;
         }
 
         // 마우스를 올린 버튼의 이름
         if (ev.type == EventType.Repaint && !string.IsNullOrEmpty(GUI.tooltip))
         {
             Vector2 sz = GUI.skin.label.CalcSize(new GUIContent(GUI.tooltip));
-            var tr = new Rect(Mathf.Min(ev.mousePosition.x, Screen.width - sz.x - 18f), ev.mousePosition.y - 28f, sz.x + 12f, 24f);
+            var tr = new Rect(Mathf.Min(ev.mousePosition.x, SW - sz.x - 18f), ev.mousePosition.y - 28f, sz.x + 12f, 24f);
             Fill(tr, new Color(0f, 0f, 0f, 0.95f));
             GUI.color = Color.white;
             GUI.Label(new Rect(tr.x + 6f, tr.y + 1f, sz.x + 4f, 22f), GUI.tooltip);
