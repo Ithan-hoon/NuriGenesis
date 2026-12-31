@@ -26,3 +26,7 @@ NuriViewer/.vscode/
 .DS_Store
 Thumbs.db
 NuriViewer/output/
+
+# 일하는 기록 (일지와 할 일): 이 컴퓨터에만 둔다
+PROGRESS.md
+TODO.md

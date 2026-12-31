@@ -43,7 +43,7 @@ Runs are deterministic: the same world number and resident number give the same 
 | `NuriViewer/` | Unity project of the viewer (`Assets/Scripts/WorldViewer.cs`) |
 | `tests/check_determinism.py` | Checks that the same numbers give the same run |
 | `docs/` | List of settings (Korean) |
-| `NURI_DESIGN.md`, `PROGRESS.md`, `TODO.md` | Design, work log and to-do list (Korean) |
+| `NURI_DESIGN.md` | Design (Korean) |
 | `nuri/core.py`, `experiments/` | The first small world and its experiments |
 
 ## Running it

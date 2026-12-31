@@ -43,7 +43,7 @@
 | `NuriViewer/` | 뷰어의 Unity 프로젝트 (`Assets/Scripts/WorldViewer.cs`) |
 | `tests/check_determinism.py` | 같은 번호면 같은 결과가 나오는지 확인 |
 | `docs/` | 설정 목록 |
-| `NURI_DESIGN.md`, `PROGRESS.md`, `TODO.md` | 설계, 진행 일지, 할 일 |
+| `NURI_DESIGN.md` | 설계 |
 | `nuri/core.py`, `experiments/` | 첫 판의 작은 세계와 그때의 실험들 |
 
 ## 돌리기

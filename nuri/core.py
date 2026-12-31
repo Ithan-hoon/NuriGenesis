@@ -1,7 +1,7 @@
 """누리 프로토타입 코어.
 
 화면 없이 도는 결정론적 시뮬레이션. 같은 seed면 같은 결과가 나온다.
-여기 있는 수치는 전부 프로토타입용 잠정값이다 (NURI_DESIGN.md, PROGRESS.md 참고).
+여기 있는 수치는 전부 프로토타입용 잠정값이다 (NURI_DESIGN.md 참고).
 """
 from __future__ import annotations
 
