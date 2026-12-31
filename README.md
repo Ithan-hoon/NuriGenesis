@@ -1,33 +1,54 @@
-# 누리 (NuriGenesis)
+# NuriGenesis
 
-> What if Earth's first life had been AI? An artificial-life world where tiny neural-network creatures evolve with no built-in goals.
+[한국어](README.ko.md)
 
-지구의 첫 존재가 유기물이 아니라 AI였다면 어땠을까를 묻는 인공생명 시뮬레이션.
-작은 신경망 뇌를 가진 주민들이 뜻이 정해지지 않은 행동만 가지고 세계에 놓인다. 먹으라고도, 살아남으라고도 하지 않는다.
+> What if Earth's first beings had been AI instead of organic life?
 
-**기준:** 몸과 세계의 사정이면 준다. 무엇을 하고 싶어 하는지는 주지 않는다.
+Nuri is an artificial-life simulation. Residents with small neural-network brains are placed in a world of land, water, weather and plants. They are given a body and a set of raw actions with no meaning attached. Nothing tells them to eat, to survive or to reproduce.
 
-아직 만드는 중이다. 규칙과 숫자의 상당수가 임시값이고, 지금 나오는 결과는 해석할 단계가 아니다.
+**The one rule of the design:** if it is a fact about the body or the world, the residents get it. If it is about what they should want, they do not.
 
-## 들어 있는 것
+**Status:** work in progress. The rules of the first edition are in place, but the long main run has not started and the numbers are not tuned. Nothing here is a result to interpret yet.
 
-| 위치 | 내용 |
+## What is in the world
+
+**The world** (`nuri/planet.py`)
+- Randomly generated continents with height, rivers, lakes and a sea that gets deeper away from the shore
+- Temperature by latitude and height, seasons, day and night, rain and flowing water
+- Plants that carry genes, spread, compete, and may produce poison. Nutrients cycle through the soil
+
+**The residents** (`nuri/life.py`)
+- **Brain:** a small feed-forward network, about 230 inputs, up to 32 hidden units, 18 outputs (9 actions, 8 memory cells, swallow). Brain size is a gene and each unit costs upkeep
+- **No learning during life.** A child is a copy of its parent with noise. Reproduction is asexual
+- **Body:** residents are born small and grow by eating. A larger body bites more and stores more, and costs more to keep alive. When energy runs out the body burns its own flesh
+- **Senses:** a forward cone of sight (5 × 5 cells, the angle is a gene), smell from eight directions, the water depth around them, and whether they feel cold or hot
+- **Actions:** walk forward, turn, use the mouth, bite, sniff, and a few more. What each one is for is left to evolution
+- **Water:** residents dry out and must drink fresh water. Shallow water can be waded, deep water needs swimming ability, which is a gene with upkeep
+- **Food:** plants, other residents (biting) and corpses. A diet gene sets how much energy is recovered from plants or from meat
+- **Memory:** up to 8 cells the brain writes each turn and reads the next. What to write is up to the brain
+
+Runs are deterministic: the same world number and resident number give the same history.
+
+## Layout
+
+| Path | What it is |
 |---|---|
-| `nuri/planet.py` | 세계: 무작위로 만든 대륙, 높낮이와 강, 기온과 계절, 비와 물 흐름, 유전자를 가진 식물, 흙의 양분 |
-| `nuri/life.py` | 주민: 신경망 뇌, 몸과 성장, 물(마시기·헤엄), 걸음, 번식 |
-| `nuri/planet_replay.py` | Unity 뷰어가 읽는 기록 파일(`.nurw`) 쓰기 |
-| `nuri/picture.py` | 세계를 그림(PNG)으로 저장 |
-| `make_world.py` | 세계와 식물만 돌리기 |
-| `make_life.py` | 세계에 주민을 올려 돌리기 |
-| `NuriViewer/Assets/Scripts/WorldViewer.cs` | 기록을 재생하는 Unity 뷰어 (주민 한 마리씩 따라가기, 분포, 걸러 보기) |
-| `NuriViewer/` | 뷰어가 들어 있는 Unity 프로젝트 |
-| `nuri/core.py`, `experiments/` | 첫 판의 작은 세계와 그때의 실험들 (그때의 실행기와 재생 파일, 옛 주민 뷰어는 2026-12-28에 뺐다) |
-| `NURI_DESIGN.md` | 설계와 결정 기록 |
-| `PROGRESS.md` | 진행 일지 (무엇을 돌렸고 무엇이 나왔나) |
+| `nuri/planet.py` | The world |
+| `nuri/life.py` | The residents |
+| `nuri/planet_gpu.py`, `nuri/life_gpu.py` | The same rules computed on a graphics card |
+| `nuri/planet_replay.py` | Writes the recording files (`.nurw`) the viewer reads |
+| `nuri/settings.py`, `configs/` | Settings files (TOML). `configs/1판.toml` is the first edition |
+| `make_life.py` | Runs a world with residents |
+| `grow_world.py`, `make_world.py` | Grow a world with plants only, to put residents on later |
+| `NuriViewer/` | Unity project of the viewer (`Assets/Scripts/WorldViewer.cs`) |
+| `tests/check_determinism.py` | Checks that the same numbers give the same run |
+| `docs/` | List of settings (Korean) |
+| `NURI_DESIGN.md`, `PROGRESS.md`, `TODO.md` | Design, work log and to-do list (Korean) |
+| `nuri/core.py`, `experiments/` | The first small world and its experiments |
 
-## 돌리기
+## Running it
 
-Python 3.12 이상, numpy만 쓴다.
+Python 3.12 or later. `numpy` is required. PyTorch with CUDA is optional and only used with `--gpu`.
 
 ```
 python -m venv .venv
@@ -35,9 +56,45 @@ python -m venv .venv
 .venv\Scripts\python make_life.py --seed 1 --plant-years 10 --years 8
 ```
 
-결과는 `runs/life/seed1/`에 쌓인다 (저장소에는 올리지 않는다). 같은 씨앗(seed)이면 같은 결과가 나온다.
+This grows plants for 10 years, places residents and runs 8 more years on a 256 × 256 world. Output goes to `runs/life/seed1/`, which is not part of the repository.
 
-## 보기
+Useful options:
 
-`NuriViewer/`를 Unity로 열고 Play를 누르면 `runs/` 아래의 기록 목록이 뜬다.
-휠 = 확대, 드래그 = 이동, 주민 클릭 = 따라가기, 1~4 = 모습 / 기온 / 식물 / 지형.
+| Option | Meaning |
+|---|---|
+| `--seed N` | World (map) number |
+| `--life-seed M` | Resident number: first brains, positions and mutations |
+| `--size 512` | World size |
+| `--pop 1200` | Number of residents at the start |
+| `--years 0 --pieces` | Run without an end, recording in half-year pieces |
+| `--gpu` | Compute on the graphics card |
+| `--config FILE` | Read settings from a TOML file |
+| `--set name=value` | Change a single resident setting |
+
+`python make_life.py --help` lists everything (help text is in Korean for now).
+
+## Watching it
+
+Open `NuriViewer/` with Unity 6 and press Play. The viewer lists the recordings under `runs/`. Its language follows the computer and can be changed in the menu (Korean / English).
+
+| Input | Action |
+|---|---|
+| Space | Play / pause |
+| ← → | One frame |
+| Wheel, drag | Zoom, move |
+| Click a resident | Follow it and open its panel (sight, brain, actions, memory, genes) |
+| 1 to 4 | Look / temperature / plants / terrain |
+| ESC | Menu: recordings, help, settings |
+| Target button | Spectator camera: picks a resident to follow and moves on when it dies |
+
+The viewer uses the [Pretendard](https://github.com/orioncactus/pretendard) font under the SIL Open Font License 1.1.
+
+## Words used here
+
+| Word | Meaning |
+|---|---|
+| Nuri (누리) | An old Korean word for "world" |
+| Resident | One creature in the world |
+| Edition | A fixed set of rules and numbers. Once an edition's main run starts, its rules are not changed |
+| Piece | Half a year of recording in one file |
+| Timelapse | One frame per piece, kept for the whole life of a world |
