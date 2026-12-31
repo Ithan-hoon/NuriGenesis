@@ -142,7 +142,7 @@ public class WorldViewer : MonoBehaviour
 
     void Start()
     {
-        runsRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "../../runs"));
+        runsRoot = FindRunsRoot();
         FindRuns();
         string def = Path.Combine(runsRoot, "life", "seed1", "world.nurw");
         path = PlayerPrefs.GetString(PrefKey, def);
@@ -161,6 +161,21 @@ public class WorldViewer : MonoBehaviour
         disc = MakeDisc();
         MakeIcons();
         Open();
+    }
+
+    // runs 폴더: 뷰어가 있는 자리에서 위로 올라가며 처음 만나는 runs 폴더.
+    //   Unity 안에서는 NuriViewer/Assets 의 두 칸 위, 빌드한 뷰어는 exe가 놓인 자리에 따라 다르다 (NuriViewer/output 이면 세 칸 위)
+    static string FindRunsRoot()
+    {
+        string d = Path.GetFullPath(Application.dataPath);
+        for (int i = 0; i < 6 && d != null; i++)
+        {
+            d = Path.GetDirectoryName(d);
+            if (d == null) break;
+            string r = Path.Combine(d, "runs");
+            if (Directory.Exists(r)) return r;
+        }
+        return Path.GetFullPath(Path.Combine(Application.dataPath, "../../runs"));
     }
 
     // runs 폴더 아래의 기록 파일을 찾는다 (새로 쓴 것이 위로)
