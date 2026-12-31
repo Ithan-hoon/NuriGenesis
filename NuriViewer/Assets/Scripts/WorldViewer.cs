@@ -1777,14 +1777,7 @@ public class WorldViewer : MonoBehaviour
                                       : string.Format(T("{0:0.0}해를 살았습니다", "It lived {0:0.0} years"), lived);
             EdgeLabel(new Rect(mainRect.x, cy - 30f, mainRect.width, 34f), line, mid, 2f);
             EdgeLabel(new Rect(mainRect.x, cy + 8f, mainRect.width, 34f), T("다음 세상을 기대하세요", "A new world will follow"), mid, 2f);
-            if (GUI.Button(new Rect(mainRect.center.x - 70f, cy + 64f, 140f, 34f), T("종료하기", "Quit")))
-            {
-#if UNITY_EDITOR
-                UnityEditor.EditorApplication.isPlaying = false;
-#else
-                Application.Quit();
-#endif
-            }
+            // "종료하기" 단추는 두지 않는다: 끝내기는 ESC 메뉴에 있다 (사용자)
         }
 
         // ---- 알림 띠: 조각의 이름과 안의 턴이 어긋날 때 (지도 위쪽에 가로로)
