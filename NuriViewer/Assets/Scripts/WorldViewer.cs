@@ -30,7 +30,7 @@ public class WorldViewer : MonoBehaviour
 
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
-    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min";
+    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min", OverWaitKey = "nuri_over_wait", LapseFpsKey = "nuri_over_lapse_fps";
     static bool english = false;   // 설정 창에서 고른다
     static string T(string ko, string en) { return english ? en : ko; }
     const int FileHead = 4 + 5 * 4;
@@ -117,6 +117,12 @@ public class WorldViewer : MonoBehaviour
     float specSince = 0f;        // 지금 주민을 따라가기 시작한 때
     int specLast = -1;           // 관전 카메라가 지금 따라가는 주민 (손으로 고른 주민으로 바뀌면 시간을 다시 잰다)
     bool specOver = false;       // 주민이 하나도 없다: 멸망 화면을 띄운다
+    int overPhase = 0;           // 멸망 뒤의 흐름: 0 없음, 1 멸망 글, 2 그 세상의 타임랩스를 한 번 트는 중, 3 다 틀고 다시 멸망 글 (끝)
+    float overAt = 0f;           // 멸망 글을 띄운 때
+    float overWait = 10f;        // 멸망 글을 이만큼 띄워 둔 뒤 타임랩스로 넘어간다 (초). 설정 창에서 바꾼다
+    float lapseFps = 8f;         // 멸망 뒤 타임랩스의 빠르기 (초당 장면 수, 한 장면이 반 해). 설정 창에서 바꾼다
+    string overLapse = "";       // 틀고 있는 타임랩스 파일 (못 틀었으면 멸망 글에 머무는 기록)
+    float overLived = 0f; int overGen = 0;   // 멸망 글에 적을 산 해와 세대 (타임랩스로 넘어가면 세어 둔 값이 지워지므로 붙들어 둔다)
     int genSeen = 0, genShown = -1;   // 이 세상에서 뷰어가 본 가장 깊은 세대 (멸망 화면에 적는다)
     string genRoot = "";
     Vector2 pressAt;
@@ -145,6 +151,8 @@ public class WorldViewer : MonoBehaviour
         specTimed = PlayerPrefs.GetInt(SpecTimedKey, 0) == 1;
         specStay = Mathf.Clamp(PlayerPrefs.GetFloat(SpecStayKey, 3f), 0f, 10f);
         specTurnMin = Mathf.Clamp(PlayerPrefs.GetFloat(SpecTurnKey, 5f), 1f, 30f);
+        overWait = Mathf.Clamp(PlayerPrefs.GetFloat(OverWaitKey, 10f), 3f, 60f);
+        lapseFps = Mathf.Clamp(PlayerPrefs.GetFloat(LapseFpsKey, 8f), 1f, 32f);
         // 글꼴: Pretendard (SIL Open Font License 1.1, Assets/Resources/Fonts 에 허락 글과 같이 있다). 컴퓨터에 깔린 글꼴은 쓰지 않는다
         font = Resources.Load<Font>("Fonts/Pretendard-Regular");
         white = Texture2D.whiteTexture;
@@ -568,8 +576,13 @@ public class WorldViewer : MonoBehaviour
         if (follow) pos = frameCount - 1;
         else if (playing)
         {
-            pos += Time.unscaledDeltaTime * Mathf.Pow(2f, speedExp);
-            if (pos > frameCount - 1)   // 마지막 장면을 넘으면 (아래에서 pos를 마지막 장면에 묶으니 frameCount에는 닿지 못한다)
+            pos += Time.unscaledDeltaTime * (overPhase == 2 ? lapseFps : Mathf.Pow(2f, speedExp));
+            if (pos > frameCount - 1 && overPhase == 2)
+            {
+                // 멸망 뒤의 타임랩스는 한 번만: 마지막 장면에 멈추고 멸망 글을 다시 띄운다
+                pos = frameCount - 1; playing = false; overPhase = 3;
+            }
+            else if (pos > frameCount - 1)   // 마지막 장면을 넘으면 (아래에서 pos를 마지막 장면에 묶으니 frameCount에는 닿지 못한다)
             {
                 // 조각이면 같이 묶인 것 (표본 1해, 또는 이어진 기록) 안에서 다음 조각으로. 그 끝에서는 그 처음으로 돌아간다
                 if (pieceAt >= 0 && pieceList.Count > 1) { SwitchPiece(pieceList[(pieceAt + 1) % pieceList.Count]); if (fs == null || frameCount == 0) return; }
@@ -606,8 +619,14 @@ public class WorldViewer : MonoBehaviour
     // 따라가던 주민이 죽으면 그 자리에 specStay초 머문 뒤 다음 주민으로 옮긴다. specTimed가 켜져 있으면 specTurnMin분이 지나도 옮긴다
     void Spectate()
     {
-        if (!spectate || frameCount == 0) { specOver = false; return; }
-        if (now.n > 0) specOver = false;
+        if (!spectate || frameCount == 0) { specOver = false; overPhase = 0; return; }
+        if (overPhase >= 2)
+        {
+            // 멸망 뒤의 타임랩스: 주민을 고르지 않고 세계 전체를 보여 준다. 다른 기록을 열었으면 흐름을 놓는다
+            if (path == overLapse) { selectedId = -1; return; }
+            overPhase = 0; specOver = false;
+        }
+        if (now.n > 0) { specOver = false; overPhase = 0; }
         int skip = -1;   // 시간이 다 되어 옮길 때: 지금 따라가던 주민은 고르지 않는다
         if (selectedId >= 0 && now.index.ContainsKey(selectedId))
         {
@@ -625,8 +644,9 @@ public class WorldViewer : MonoBehaviour
         if (now.n == 0 && version >= 3)
         {
             // 멸망: 마지막 주민이 죽은 자리에 머문 뒤 카메라를 풀고 세계 전체를 보여 준다
-            if (!specOver) { specOver = true; zoom = 1f; center = new Vector2(0.5f, 0.5f); }
+            if (!specOver) { specOver = true; overPhase = 1; overAt = Time.unscaledTime; zoom = 1f; center = new Vector2(0.5f, 0.5f); }
             selectedId = -1; specLast = -1;
+            if (overPhase == 1 && Time.unscaledTime - overAt >= overWait) StartOverLapse();
             return;
         }
         int pick = -1;
@@ -652,6 +672,30 @@ public class WorldViewer : MonoBehaviour
         }
         selectedId = pick >= 0 ? now.id[pick] : -1;
         specLast = selectedId; specSince = Time.unscaledTime;
+    }
+
+    // 멸망 글을 띄워 둔 뒤: 그 세상의 타임랩스 (timelapse.nurw)를 처음부터 한 번 튼다. 없거나 장면이 둘이 안 되면 멸망 글에 머문다
+    void StartOverLapse()
+    {
+        overPhase = 3; overLapse = path;   // 타임랩스를 못 틀면 보던 기록에서 멸망 글에 머문다
+        if (!IsPiece(path)) return;
+        string back = path;
+        string lapse = Path.Combine(WorldRoot(path), "timelapse.nurw");
+        if (!File.Exists(lapse)) return;
+        overLived = (float)(aliveStep > 0 ? aliveStep : step) / Mathf.Max(1, year);
+        overGen = genSeen;
+        path = lapse;
+        Open();
+        PlayerPrefs.SetString(PrefKey, back);   // 뷰어를 다시 켜면 타임랩스가 아니라 보던 세상이 열리게
+        if (fs == null || frameCount < 2)
+        {
+            path = back; Open();
+            if (fs != null && frameCount > 0) pos = frameCount - 1;
+            return;
+        }
+        overLapse = lapse; overPhase = 2;
+        follow = false; playing = true; pos = 0f; lapsePick = 0;
+        zoom = 1f; center = new Vector2(0.5f, 0.5f);
     }
 
     // 타임랩스: 조각마다 맨 앞 장면 하나씩을 모은 파일 (반 해에 한 장). 장면이 한 해의 앞 반의 것인지 뒤 반의 것인지로 철을 가른다
@@ -1657,15 +1701,24 @@ public class WorldViewer : MonoBehaviour
         }
 
         // ---- 멸망 화면 (관전 카메라가 켜져 있고 주민이 하나도 없을 때): 세계 전체 위에 글
-        if (ready && spectate && specOver && now.n == 0)
+        if (ready && spectate && overPhase == 2)
         {
+            // 타임랩스를 트는 동안: 아래쪽에 무엇을 보고 있는지 한 줄
+            var cap = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
+            var cr = new Rect(mainRect.center.x - 220f, mainRect.yMax - 64f, 440f, 40f);
+            if (ev.type == EventType.Repaint) { Fill(cr, new Color(0f, 0f, 0f, 0.6f)); GUI.color = Color.white; }
+            GUI.Label(cr, string.Format(T("이 세상의 타임랩스 · {0:0.0}해", "Timelapse of this world · year {0:0.0}"), (float)step / Mathf.Max(1, year)), cap);
+        }
+        if (ready && spectate && (overPhase == 3 && path == overLapse || overPhase != 2 && specOver && now.n == 0))
+        {
+            if (overPhase < 2) { overLived = (float)(aliveStep > 0 ? aliveStep : step) / Mathf.Max(1, year); overGen = genSeen; }
             var big = new GUIStyle(GUI.skin.label) { fontSize = 40, alignment = TextAnchor.MiddleCenter };
             var mid = new GUIStyle(GUI.skin.label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
             float cy = mainRect.center.y;
             if (ev.type == EventType.Repaint) { Fill(mainRect, new Color(0f, 0f, 0f, 0.55f)); GUI.color = Color.white; }
             GUI.Label(new Rect(mainRect.x, cy - 96f, mainRect.width, 56f), T("세상이 멸망하였습니다", "This world has ended"), big);
-            float lived = (float)(aliveStep > 0 ? aliveStep : step) / Mathf.Max(1, year);   // 멸망한 뒤에도 기록은 이어지므로 지금 턴이 아니라 마지막으로 주민이 있던 턴
-            string line = genSeen > 0 ? string.Format(T("{0:0.0}해를 살았고, {1}세대까지 이어졌습니다", "It lived {0:0.0} years and reached generation {1}"), lived, genSeen)
+            float lived = overLived;   // 멸망한 뒤에도 기록은 이어지므로 지금 턴이 아니라 마지막으로 주민이 있던 턴
+            string line = overGen > 0 ? string.Format(T("{0:0.0}해를 살았고, {1}세대까지 이어졌습니다", "It lived {0:0.0} years and reached generation {1}"), lived, overGen)
                                       : string.Format(T("{0:0.0}해를 살았습니다", "It lived {0:0.0} years"), lived);
             GUI.Label(new Rect(mainRect.x, cy - 30f, mainRect.width, 34f), line, mid);
             GUI.Label(new Rect(mainRect.x, cy + 8f, mainRect.width, 34f), T("다음 세상을 기대하세요", "A new world will follow"), mid);
@@ -1801,7 +1854,7 @@ public class WorldViewer : MonoBehaviour
         // ---- 설정 창 (메뉴의 "설정"): 설정들만 모아 놓는다. 세상의 설정 (TOML)도 나중에 여기에
         if (showSettings)
         {
-            var sr = new Rect(Screen.width / 2f - 190f, Screen.height / 2f - 200f, 380f, 400f);
+            var sr = new Rect(Screen.width / 2f - 190f, Screen.height / 2f - 250f, 380f, 500f);
             Fill(new Rect(0, 0, Screen.width, Screen.height), dimCol);
             Fill(sr, winCol);
             Outline(sr, edgeCol, 1f);
@@ -1837,8 +1890,16 @@ public class WorldViewer : MonoBehaviour
             if (nt != specTurnMin) { specTurnMin = nt; PlayerPrefs.SetFloat(SpecTurnKey, nt); specSince = Time.unscaledTime; }
             GUI.color = Color.white;
 
-            if (GUI.Button(new Rect(x1, y0 + 314f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
-            if (GUI.Button(new Rect(x2, y0 + 314f, hw, 30f), T("닫기", "Close"))) showSettings = false;
+            // 멸망 뒤: 멸망 글을 띄워 두는 시간 (1초 단위)과 그 뒤에 한 번 트는 타임랩스의 빠르기 (초당 장면 수)
+            GUI.Label(new Rect(x1, y0 + 306f, sw, 22f), string.Format(T("멸망 글을 띄워 두는 시간: {0:0}초 (그 뒤 타임랩스)", "Show the ending for: {0:0} s (then the timelapse)"), overWait));
+            float nw = Mathf.Round(GUI.HorizontalSlider(new Rect(x1, y0 + 332f, sw, 14f), overWait, 3f, 60f));
+            if (nw != overWait) { overWait = nw; PlayerPrefs.SetFloat(OverWaitKey, nw); }
+            GUI.Label(new Rect(x1, y0 + 354f, sw, 22f), string.Format(T("멸망 뒤 타임랩스: 1초에 {0:0}장 ({1:0.#}해)", "Timelapse after the ending: {0:0} frames/s ({1:0.#} years)"), lapseFps, lapseFps / 2f));
+            float nf = Mathf.Round(GUI.HorizontalSlider(new Rect(x1, y0 + 380f, sw, 14f), lapseFps, 1f, 32f));
+            if (nf != lapseFps) { lapseFps = nf; PlayerPrefs.SetFloat(LapseFpsKey, nf); }
+
+            if (GUI.Button(new Rect(x1, y0 + 410f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
+            if (GUI.Button(new Rect(x2, y0 + 410f, hw, 30f), T("닫기", "Close"))) showSettings = false;
         }
 
         // 마우스를 올린 버튼의 이름
