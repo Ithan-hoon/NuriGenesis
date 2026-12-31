@@ -1,20 +1,20 @@
-# 누리 설정 파일: 1판 (512 세계, 주민 1,200마리, 끝을 정하지 않고 돈다)
-# 이름 위의 줄이 그 값의 뜻이다. 지운 값은 코드의 기본값으로 돈다.
-# 쓰는 법: python make_life.py --config 이_파일
+# Nuri settings file: first edition (512 world, 1,200 residents, runs with no set end)
+# The line above each name says what the value means. A value you delete runs on the code's default.
+# How to use: python make_life.py --config this_file
 
 [run]
 seed = 1
 size = 512
 pop = 1200
-# 주민을 올린 뒤 돌릴 햇수. 0이면 끝을 정하지 않는다 (시험으로 짧게 돌릴 때는 명령줄에 --years 40)
+# Years to run after residents are placed. 0 = no end (for a short test, pass --years 40 on the command line)
 years = 0
-# 최근 기록을 이만큼만 둔다 (GB). 넘으면 오래된 조각부터 지운다
+# Keep only this much of the recent recording (GB). Beyond that, the oldest pieces are deleted first
 recent_gb = 300.0
-# 이 햇수마다 표본을 남긴다 (표본은 지우지 않는다)
+# Keep a sample every this many years (samples are never deleted)
 sample_every = 100
-# 표본 하나의 길이 (해)
+# Length of one sample (years)
 sample_years = 1
-# 반 해 통계를 이 햇수마다 새 파일로 나눠 적는다 (stats/y000000.jsonl, y001000.jsonl ...)
+# Half-year statistics start a new file every this many years (stats/y000000.jsonl, y001000.jsonl ...)
 stats_years = 1000
 frames = 200
 record_years = 2.0
@@ -22,467 +22,467 @@ gpu = true
 world = "runs/worlds/planet_512_seed{seed}_y40_loop.pkl"
 
 [world.size_and_time]
-# 땅의 비율
+# Fraction of the world that is land
 land_frac = 0.36
-# 가장 높은 봉우리의 높이 (물 깊이 단위)
+# Height of the tallest peak (in water-depth units)
 relief = 120.0
-# 한 해의 스텝 수 (하루의 20배)
+# Steps in a year (20 times a day)
 year = 4000
-# 하루의 스텝 수 (낮과 밤이 반반). 0이면 밤낮이 없다
+# Steps in a day (half day, half night). 0 = no day and night
 day = 200
-# 한밤의 밝기 (한낮이 1)
+# Brightness at midnight (noon is 1)
 night_light = 0.2
-# 한낮과 한밤의 기온 차 (땅). 바다는 여기에 sea_damp를 곱한다
+# Temperature difference between noon and midnight (on land). Over the sea this is multiplied by sea_damp
 night_cool = 8.0
 
 [world.temperature]
-# 적도의 한 해 평균 기온 (도)
+# Yearly mean temperature at the equator (degrees)
 t_equator = 29.0
-# 극의 한 해 평균 기온 (도)
+# Yearly mean temperature at the poles (degrees)
 t_pole = -22.0
-# 극에서의 계절 폭 (적도는 0)
+# Seasonal swing at the poles (0 at the equator)
 season_amp = 16.0
-# 바다 위는 계절 폭이 이만큼만
+# Over the sea the seasonal swing is only this fraction
 sea_damp = 0.4
-# 가장 높은 봉우리에서 내려가는 기온
+# How much colder it is on the tallest peak
 lapse = 34.0
-# 날씨에 따른 기온 흔들림
+# Temperature wobble from the weather
 weather_temp = 3.0
 
 [world.rain_and_water]
-# 스텝당 기본 강수량 (물 깊이 단위)
+# Base rainfall per step (in water-depth units)
 rain = 0.01
-# 바다에서 이만큼 멀어지면 비가 뚜렷이 준다 (칸)
+# Rain drops off clearly this far from the sea (cells)
 coast_reach = 28.0
-# 25도에서 고인 물이 스텝당 마르는 양
+# Standing water that dries up per step at 25 degrees
 evap = 0.003
-# 고인 물이 땅으로 스미는 양
+# Standing water that seeps into the ground per step
 seep = 0.001
-# 1도당 스텝당 녹는 눈
+# Snow that melts per step per degree
 melt = 0.004
-# 비 1이 올리는 물기
+# Soil moisture gained per 1 of rain
 soil_gain = 12.0
-# 25도에서 스텝당 마르는 물기
+# Soil moisture lost per step at 25 degrees
 soil_dry = 0.0016
 
 [world.plant_growth_and_death]
-# 식물은 이만큼의 스텝마다 한 번 계산한다
+# Plants are computed once every this many steps
 plant_every = 4
-# 군락: 한 칸에 든 먹이가 5배이고 자라는 속도는 5분의 1 (2026-12-25 전에는 0.020)
+# Plant growth rate. A cell is a colony: it holds 5 times the food and grows at a fifth of the speed (0.020 before 2026-12-25)
 plant_grow = 0.004
-# 자라는 속도와 같이 5분의 1 (전에는 0.006)
+# Plant death rate. A fifth, like the growth rate (0.006 before)
 plant_die = 0.0012
-# 뿌리가 깊어지는 빠르기 (잎이 뿌리보다 무성할 때, 스텝당)
+# How fast roots deepen (when there is more leaf than root, per step)
 root_grow = 0.002
-# 뿌리가 마르는 빠르기 (잎이 뿌리보다 적을 때, 스텝당)
+# How fast roots wither (when there is less leaf than root, per step)
 root_die = 0.001
-# 다 자란 물 욕심 1짜리 식물이 스텝당 흙에서 빨아들이는 물기
+# Soil moisture a full-grown plant with thirst 1 takes up per step
 plant_drink = 0.0012
-# 독을 가득 만들면 자라는 힘이 이만큼 준다
+# Making the most poison cuts growth by this much
 tox_cost = 0.5
-# 견디는 폭이 넓을수록 덜 자라는 정도
+# How much a wider tolerated range slows growth
 width_cost = 0.5
-# 씨에 다 쏟으면 자라는 힘이 이만큼 준다
+# Putting everything into seeds cuts growth by this much
 dorm_cost = 0.4
 
 [world.plant_seeds_and_spread]
-# 다 자란 식물이 스텝당 옆 칸에 씨를 보낼 확률
+# Chance per step that a full-grown plant sends a seed to a neighbouring cell
 seed_rate = 0.08
-# 씨가 멀리 날아갈 확률
+# Chance that a seed flies far
 seed_far = 0.04
-# 이미 식물이 있는 칸에 들어설 확률 (그 자리에서 더 잘 자라는 만큼)
+# Chance of taking over a cell that already has a plant (scaled by how much better it grows there)
 invade = 0.6
-# 씨가 쌓이는 빠르기
+# How fast seeds build up
 seed_make = 0.01
-# 땅속 씨가 스텝당 사라지는 비율
+# Fraction of seeds in the ground lost per step
 seed_rot = 0.0003
 
 [world.first_plants_and_plant_mutation]
-# 첫 식물: 22도를 좋아하고, 폭 9도, 물 욕심 중간, 씨는 조금 남김, 땅에서 산다
+# First plant: likes 22 degrees, range 9 degrees, medium thirst, leaves a few seeds, lives on land
 first_plant = [22.0, 9.0, 0.5, 0.2, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.5]
-# 첫 해초: 같은 식물인데 물에서 산다
+# First seaweed: the same plant, but it lives in water
 first_weed = [22.0, 9.0, 0.5, 0.2, 1.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.5]
-# 돌연변이 크기: 좋아하는 기온 (도)
+# Plant mutation size: preferred temperature (degrees)
 mut_temp = 0.6
-# 견디는 폭 (도)
+# Plant mutation size: tolerated range (degrees)
 mut_width = 0.25
-# 물 욕심
+# Plant mutation size: thirst
 mut_thirst = 0.02
-# 씨 버티기
+# Plant mutation size: seed dormancy
 mut_dorm = 0.03
-# 물살이 유전자의 변이
+# Plant mutation size: the water-living gene
 mut_aqua = 0.03
-# 독의 양의 변이 (0~1)
+# Plant mutation size: amount of poison (0 to 1)
 mut_tox = 0.02
-# 독의 종류의 변이 (0~3: 0대 = 살을 깎는 독, 1대 = 굼뜨게 하는 독, 2대 = 말리는 독)
+# Plant mutation size: kind of poison (0 to 3: 0s = wastes flesh, 1s = slows, 2s = dries out)
 mut_toxkind = 0.05
-# 식물이 타고난 냄새의 변이 (냄새 셋, 각각 0~1)
+# Plant mutation size: the plant's own smell (three smells, each 0 to 1)
 mut_scent = 0.02
-# 식물의 색의 변이 (0~1, 기능 없음)
+# Plant mutation size: colour (0 to 1, no function)
 mut_color = 0.02
 
 [world.sea_and_nutrient_cycle]
-# 해초가 자랄 수 있는 바다의 깊이 (바다의 가장 깊은 곳이 1). 얕을수록 빛이 많다
+# Sea depth where seaweed can grow (the deepest sea is 1). Shallower water gets more light
 weed_depth = 0.15
-# 얕은 바다의 양분의 처음 값. 2026-12-25부터 바다도 칸마다 양분을 갖는다 (전에는 늘 이 값으로 고정)
+# Starting nutrient of the shallow sea. Since 2026-12-25 each sea cell has its own nutrient (before, it was fixed at this value)
 sea_nutr = 0.5
-# 흙의 양분의 처음 값
+# Starting nutrient of the soil
 nutr_start = 0.5
-# 다 자란 식물 한 무리의 몸에 든 양분
+# Nutrient held in the body of one full-grown plant colony
 nutr_body = 0.6
-# 바다에서 해초가 죽을 때 그 자리 물로 돌아가는 비율 (나머지는 깊은 바다로 가라앉는다). 땅은 leak_root, leak_bare를 쓴다. 2026-12-26 전에는 0.8
+# When seaweed dies, the fraction that returns to the water there (the rest sinks to the deep sea). Land uses leak_root and leak_bare. 0.8 before 2026-12-26
 nutr_back = 0.2
-# 바위가 삭아 스텝당 새로 생기는 양분 (모자란 만큼에 비례)
+# New nutrient per step from weathering rock (in proportion to the shortfall)
 nutr_new = 5e-05
-# 뿌리가 꽉 찬 땅에서 풀이 죽을 때 씻겨 나가는 양분의 비율 (뿌리가 흙을 붙잡는다)
+# Fraction of nutrient washed away when a plant dies on fully rooted ground (roots hold the soil)
 leak_root = 0.05
-# 뿌리가 없는 땅에서 씻겨 나가는 비율. 그 사이는 뿌리에 따라 곧게 잇는다 (2026-12-26 전에는 어디서나 1 - nutr_back = 0.2)
+# Fraction washed away on ground with no roots. In between it follows the roots in a straight line (before 2026-12-26 it was 1 - nutr_back = 0.2 everywhere)
 leak_bare = 0.2
-# 바다 밑이 다시 땅이 된다: 스텝마다 깊은 바다의 통 × 이 값이 땅의 흙으로 간다 (메마른 칸일수록 많이). 2026-12-26 전에는 nutr_new만큼 그냥 생겼다
+# The sea floor becomes land again: each step, the deep-sea pool x this value goes to the soil on land (more to poorer cells). Before 2026-12-26 nutr_new simply appeared
 uplift = 0.005
-# 겨울 뒤집힘: 물이 가장 찬 얕은 바다 칸이 스텝마다 받는 양 = 깊은 바다의 통 × 이 값 ÷ 얕은 바다의 칸 수
+# Winter overturn: each step the coldest shallow-sea cells get the deep-sea pool x this value / the number of shallow-sea cells
 up_rate = 0.0005
-# 물이 이보다 따뜻하면 위아래가 섞이지 않는다 (도)
+# Water warmer than this does not mix top to bottom (degrees)
 up_warm = 12.0
-# 이보다 차면 가장 세게 섞인다
+# Water colder than this mixes the most
 up_cold = 2.0
-# 바닷물이 섞이는 빠르기: 스텝마다 옆 얕은 바다 칸들과의 차이가 이만큼 줄어든다
+# How fast sea water mixes: each step the difference from neighbouring shallow-sea cells shrinks by this much
 sea_mix = 0.05
 
 [life.general_and_genesis_refill]
-# 주민 수가 하한의 이 배수를 넘으면 창세 보충을 끈다 (잠정)
+# The genesis refill turns off once the population passes this multiple of the floor (provisional)
 seed_off = 2.0
-# 보충의 한도: 주민을 올린 뒤 이만큼의 해가 지나면 보충을 멈춘다 (0이면 한도 없음). 그 뒤 0마리가 되면 멸망
+# Refill limit: the refill stops this many years after residents are placed (0 = no limit). After that, 0 residents means extinction
 seed_years = 40.0
-# 처음 주민이 갖고 시작하는 에너지
+# Energy the first residents start with
 init_energy = 30.0
-# 몸 크기 1인 주민의 에너지 통
+# Energy tank of a resident with body size 1
 max_energy = 100.0
-# 세계의 두 해
+# Longest life in turns (two years of the world)
 max_age = 4000
 
 [life.action_costs]
-# 가만히 있어도 턴마다 드는 에너지 (몸 크기 1)
+# Energy spent each turn even when doing nothing (body size 1)
 cost_base = 0.1
-# 한 칸 걷는 데 드는 에너지
+# Energy to walk one cell
 cost_move = 0.3
-# 대각선으로 걸을 때 더 드는 배수
+# How many times more it costs to walk diagonally
 diag_factor = 1.4142135623730951
-# 도는 데 드는 힘 (몸 크기 1 기준)
+# Energy to turn (for body size 1)
 cost_turn = 0.05
-# 입에 넣기 한 번에 드는 에너지
+# Energy for one put-in-mouth
 cost_mouth = 0.1
-# 무는 데 드는 힘 (몸 크기 1 기준)
+# Energy to bite (for body size 1)
 cost_bite = 0.3
-# 킁킁에 드는 힘 (몸 크기 1 기준, 잠정)
+# Energy to sniff (for body size 1, provisional)
 cost_sniff = 0.05
-# 번식을 고를 때마다 드는 에너지 (못 낳아도 든다)
+# Energy spent every time reproduce is chosen (spent even if no birth happens)
 cost_repro = 2.0
 
 [life.eating]
-# 한 입에 뜯는 식물의 양 (칸의 식물은 0~1). 군락: 스무 입이면 한 칸이 바닥난다 (2026-12-25 전에는 0.25)
+# Amount of plant taken in one bite (a cell's plant is 0 to 1). Colony: twenty bites empty a cell (0.25 before 2026-12-25)
 bite = 0.05
-# 식물 1이 주는 에너지. 한 입의 값은 전과 같다 (전에는 60, 한 입 0.25)
+# Energy from 1 of plant. The value of one bite is the same as before (it was 60, with a bite of 0.25)
 plant_energy = 600.0
-# 덜 자란 풀이 싱거운 정도: 한 입의 값 ∝ (칸의 풀이 찬 정도)^이 값. 0이면 자란 정도와 상관없다
+# How bland unripe plants are: the value of a bite is proportional to (how full the cell is)^this. 0 = ripeness does not matter
 ripe_curve = 1.0
-# 식물 1을 먹으면 차는 물기 (한 입에 차는 양은 전과 같다. 전에는 0.4)
+# Moisture gained from eating 1 of plant (per bite the same as before. It was 0.4)
 plant_water = 2.0
-# 한 번 물어 뜯는 살 (무는 쪽 살에 대한 비율)
+# Flesh torn off in one bite (as a fraction of the biter's flesh)
 bite_flesh = 0.3
-# 뜯은 살이 에너지로 바뀌는 비율 (그 살을 만드는 데 든 에너지에 대해)
+# Fraction of torn flesh that becomes energy (of the energy it took to make that flesh)
 meat_back = 0.8
-# 식성의 종 모양 곡선의 폭 (설계의 핵심 노브. 넓으면 잡식이 살 만하고 좁으면 한쪽 전문만 남는다)
+# Width of the bell curve for diet (the key design knob. Wide lets omnivores make a living, narrow leaves only specialists)
 diet_width = 0.6
 
 [life.carcass_and_poison]
-# 주검이 썩는 데 걸리는 턴 (이만큼 지나면 63% 썩음)
+# Turns for a carcass to rot (63% rotten after this long)
 rot_time = 150.0
-# 주검이 턴마다 흙으로 돌아가는 비율
+# Fraction of a carcass that returns to the soil each turn
 rot_away = 0.005
-# 다 썩은 주검의 말리는 독 (살 한 몸치를 먹을 때 쌓이는 양)
+# Drying poison of a fully rotten carcass (amount built up from eating one body's worth of flesh)
 rot_tox = 1.0
-# 독을 가득 만든 식물 1을 먹을 때 쌓이는 양 (한 입에 쌓이는 양은 전과 같다. 전에는 0.5)
+# Amount built up from eating 1 of a plant at full poison (per bite the same as before. It was 0.5)
 plant_tox = 2.5
-# 몸에 든 독이 턴마다 빠지는 비율 (내성 0일 때)
+# Fraction of poison in the body cleared each turn (at resistance 0)
 tox_clear = 0.02
-# 살을 깎는 독: 진하기 1일 때 턴마다 잃는 살의 비율
+# Flesh-wasting poison: fraction of flesh lost each turn at strength 1
 tox_flesh = 0.02
-# 말리는 독: 진하기 1일 때 턴마다 잃는 물기
+# Drying poison: moisture lost each turn at strength 1
 tox_dry = 0.02
-# 내성 1이면 이만큼 배로 더 빨리 빠진다
+# At resistance 1, poison clears this many times faster
 tol_gain = 4.0
 
 [life.body_and_growth]
-# 살 1을 만드는 데 드는 에너지 (살을 태우면 이만큼 돌아온다)
+# Energy to make 1 of flesh (burning flesh gives this back)
 flesh_energy = 2.0
-# 스텝당 자랄 수 있는 살 (몸 크기 1당)
+# Flesh that can grow per step (per body size 1)
 grow = 0.3
-# 에너지가 통의 이만큼을 넘을 때만 자란다
+# Grows only when energy is above this fraction of the tank
 grow_when = 0.3
-# 살아 있는 데 드는 힘은 몸 크기의 이 제곱에 비례
+# The cost of staying alive is proportional to body size to this power
 upkeep_exp = 0.75
-# 몸이 뼈대의 이 비율 밑으로 마르면 죽는다 (사용자 결정)
+# Dies when the body thins below this fraction of its frame (the user's decision)
 lean_die = 0.6
-# 살을 태울 때 돌아오는 에너지의 비율 (사용자 결정)
+# Fraction of energy returned when burning flesh (the user's decision)
 burn_back = 0.7
-# 몸에 든 양분을 스텝마다 이만큼씩 발밑에 흘린다
+# Fraction of the nutrient in the body dropped underfoot each step
 drop = 0.02
 
 [life.reproduction]
-# 새끼에게 주는 에너지의 비율 (사용자 결정, 12-23. 전에는 0.5)
+# Fraction of energy given to the child (the user's decision, 12-23. It was 0.5)
 child_frac = 0.3
-# 몸이 다 자란 크기의 이만큼은 되어야 낳는다 (약해진 상태가 다 풀려야 다시 낳는다)
+# The body must reach this fraction of adult size to give birth (and the weakened state must fully wear off before the next birth)
 repro_grown = 0.7
-# 다 돌아오는 데 걸리는 턴
+# Turns to recover fully after a birth
 recov = 100
-# 낳은 직후 걸음과 힘이 줄어드는 비율
+# How much walking and strength drop right after a birth
 weak_slow = 0.5
-# 낳은 직후 유지비가 느는 비율
+# How much upkeep rises right after a birth
 weak_cost = 0.5
 
 [life.mutation]
-# 뇌의 숫자 하나가 바뀔 확률 (8천 개 가운데 240개쯤)
+# Chance that one number of the brain changes (about 240 of 8,000)
 mut_rate_brain = 0.03
-# 바뀔 때의 크기 (뇌를 처음 만들 때의 크기는 1)
+# Size of the change when it happens (the size used to make the first brains is 1)
 mut_brain = 0.22
-# 몸의 유전자 하나가 바뀔 확률. 바뀔 때의 크기는 전과 같다 (mut_*)
+# Chance that one body gene changes. The size of the change is as before (mut_*)
 mut_rate_body = 0.22
-# 옛 방식의 변이 크기 (뇌의 숫자 전부에). 무늬 유전자에는 지금도 쓴다
+# Mutation size of the old method (applied to every number of the brain). Still used for the pattern genes
 mut_sigma = 0.05
-# 처음 뇌의 숫자의 크기
+# Size of the numbers in the first brains
 init_weight_sigma = 1.0
 
 [life.water_and_terrain]
-# 몸 크기 1인 주민이 걸어서 건널 수 있는 물 깊이 (다리 길이만큼: 몸 크기의 세제곱근에 비례)
+# Water depth a resident with body size 1 can wade across (as long as its legs: proportional to the cube root of body size)
 wade_depth = 0.6
-# 바다의 가장 깊은 곳 (주민에게)
+# Deepest point of the sea (for residents)
 sea_depth = 3.0
-# 바다의 깊이 = 바닥의 깊이 × 이 값 (바닷가 0.4, 해초가 자라는 끝 3.0)
+# Sea depth = depth of the sea floor x this value (0.4 at the shore, 3.0 where seaweed stops growing)
 sea_slope = 20.0
-# 헤엄 능력 0인 주민이 깊은 물에서 스텝마다 잃는 살의 비율
+# Fraction of flesh a resident with swimming 0 loses each step in deep water
 drown = 0.02
-# 스텝마다 마르는 물기 (20도 이하에서. 더우면 더 빨리)
+# Moisture lost each step (at 20 degrees or below. Faster when it is hot)
 thirst = 0.004
-# 물기가 바닥났을 때 스텝마다 잃는 살의 비율
+# Fraction of flesh lost each step when moisture has run out
 dry = 0.02
-# 오르막 높이 차 1당 걷는 힘이 이만큼 배로 는다
+# Walking costs this many times more per 1 of height gained uphill
 climb = 40.0
-# 옆 칸과의 높이 차가 이보다 크면 못 간다
+# Cannot pass when the height difference to the next cell is larger than this
 cliff = 0.07
-# 물이 이보다 깊으면 걷는 힘이 두 배
+# Walking costs double in water deeper than this
 wade = 0.3
-# 물이 이보다 깊으면 못 간다
+# Cannot pass through water deeper than this
 deep = 1.0
 
 [life.smell]
-# 살 냄새가 턴마다 남는 비율 (35턴쯤에 절반)
+# Fraction of the smell of flesh that remains each turn (half in about 35 turns)
 meat_fade = 0.98
-# 물속에 있는 턴마다 몸에 밴 냄새가 이 비율만큼 씻긴다
+# Each turn in water, this fraction of the smell on the body is washed off
 wash = 0.2
-# 아무리 씻겨도 남는 냄새 (타고난 것에 대한 비율)
+# Smell that remains however much is washed (as a fraction of the inborn smell)
 wash_floor = 0.2
-# 뭍에서 냄새가 다 돌아오는 데 걸리는 턴
+# Turns on land for the smell to come back fully
 reek = 50
-# 몸 냄새 표식이 이만큼 다르면 완전히 낯선 냄새
+# A body-smell mark that differs by this much is a completely strange smell
 mark_far = 1.0
 
 [life.cold_and_heat]
-# 맨몸에 몸 크기 1인 주민이 편한 가장 낮은 기온 (도)
+# Lowest comfortable temperature for a bare resident with body size 1 (degrees)
 comfy_low = 10.0
-# 편한 띠의 폭 (도)
+# Width of the comfortable band (degrees)
 comfy_width = 20.0
-# 몸 크기가 띠를 내리는 정도 (도, 몸 크기의 세제곱근 − 1 에 곱한다)
+# How much body size lowers the band (degrees, multiplied by the cube root of body size - 1)
 size_warm = 8.0
-# 띠보다 10도 추울 때 유지비가 느는 비율
+# How much upkeep rises when it is 10 degrees colder than the band
 cold_cost = 1.0
-# 띠보다 10도 더울 때 물기가 더 빨리 마르는 비율
+# How much faster moisture is lost when it is 10 degrees hotter than the band
 heat_thirst = 1.0
-# 띠에서 10도 넘게 벗어난 뒤 10도마다 턴당 잃는 살의 비율
+# Fraction of flesh lost per turn for every 10 degrees beyond the first 10 degrees outside the band
 temp_hurt = 0.01
-# 물속에 있으면 이만큼 더 춥게 느낀다 (도)
+# Being in water feels this much colder (degrees)
 wet_cool = 8.0
 
 [genes.adult_size]
-# 창세 주민의 다 자란 크기
+# The founding residents' adult size
 first_size = 1.0
-# 다 자란 크기가 바뀔 때의 크기 (비율)
+# Size of the change when adult size mutates (a ratio)
 mut_size = 0.05
-# 창세 주민의 다 자란 크기가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' adult size is spread (0 = all the same)
 spread_size = 0.0
-# 다 자란 크기가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether adult size evolves (false = the child gets the parent's value unchanged)
 evolve_size = true
 
 [genes.birth_size]
-# 창세 주민의 태어날 때 크기
+# The founding residents' birth size
 first_baby = 0.3333333333333333
-# 태어날 때 크기가 바뀔 때의 크기
+# Size of the change when birth size mutates
 mut_baby = 0.02
-# 창세 주민의 태어날 때 크기가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' birth size is spread (0 = all the same)
 spread_baby = 0.0
-# 태어날 때 크기가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether birth size evolves (false = the child gets the parent's value unchanged)
 evolve_baby = true
 
 [genes.speed]
-# 창세 주민의 속도
+# The founding residents' speed
 first_speed = 1.0
-# 속도가 바뀔 때의 크기 (비율)
+# Size of the change when speed mutates (a ratio)
 mut_speed = 0.05
-# 창세 주민의 속도가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' speed is spread (0 = all the same)
 spread_speed = 0.0
-# 속도가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether speed evolves (false = the child gets the parent's value unchanged)
 evolve_speed = true
 
 [genes.field_of_view]
-# 창세 주민의 시야각 (도)
+# The founding residents' field of view (degrees)
 first_fov = 180.0
-# 시야각의 가장 좁은 값 (도)
+# Narrowest field of view (degrees)
 fov_min = 30.0
-# 시야각의 변이 (도)
+# Size of the change when field of view mutates (degrees)
 mut_fov = 5.0
-# 창세 주민의 시야각이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' field of view is spread (0 = all the same)
 spread_fov = 0.0
-# 시야각이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether field of view evolves (false = the child gets the parent's value unchanged)
 evolve_fov = true
-# 눈이 보는 부채꼴의 넓이 (칸). 시야각이 어떻든 같다
+# Area of the fan the eye sees (cells). The same whatever the field of view
 eye_area = 25.0
 
 [genes.smell_range]
-# 창세 주민의 후각
+# The founding residents' sense of smell
 first_nose = 1.0
-# 후각이 바뀔 때의 크기 (비율)
+# Size of the change when sense of smell mutates (a ratio)
 mut_nose = 0.05
-# 창세 주민의 후각이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' sense of smell is spread (0 = all the same)
 spread_nose = 0.0
-# 후각이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether sense of smell evolves (false = the child gets the parent's value unchanged)
 evolve_nose = true
-# 후각 지수 1을 갖고 있는 데 드는 유지비 (배). 지수의 제곱에 비례해 가파르게 는다
+# Upkeep for having sense of smell 1 (times). Rises steeply, with the square of the value
 nose_keep = 0.1
 
 [genes.body_odor]
-# 창세 주민의 몸 냄새의 세기
+# The founding residents' body odour strength
 first_scent = 1.0
-# 냄새 세기가 바뀔 때의 크기 (비율)
+# Size of the change when body odour strength mutates (a ratio)
 mut_scent = 0.05
-# 창세 주민의 몸 냄새의 세기가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' body odour strength is spread (0 = all the same)
 spread_scent = 0.0
-# 몸 냄새의 세기가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether body odour strength evolves (false = the child gets the parent's value unchanged)
 evolve_scent = true
-# 몸 냄새 유전자가 있는가. 없애면 주민의 몸에서 냄새가 나지 않고, 냄새를 죽이는 유지비도 없다
+# Whether the body odour gene exists. Removed, residents give off no smell and there is no upkeep for suppressing it
 has_scent = true
-# 냄새를 타고난 것보다 죽이는 데 드는 유지비 (다 죽이면 이만큼 배)
+# Upkeep for suppressing smell below the inborn level (this many times when fully suppressed)
 hide_keep = 0.3
 
 [genes.diet]
-# 창세 주민의 식성 (어느 쪽도 아님)
+# The founding residents' diet (neither side)
 first_diet = 0.5
-# 식성이 바뀔 때의 크기
+# Size of the change when diet mutates
 mut_diet = 0.03
-# 창세 주민의 식성이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' diet is spread (0 = all the same)
 spread_diet = 0.0
-# 식성이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether diet evolves (false = the child gets the parent's value unchanged)
 evolve_diet = true
-# 식성 유전자가 있는가. 없애면 풀이든 살이든 온전히 (1로) 소화한다
+# Whether the diet gene exists. Removed, both plants and flesh are digested fully (as 1)
 has_diet = true
 
 [genes.hidden_size]
-# 창세 주민의 가운데 층 칸 수
+# The founding residents' hidden layer size
 first_hid = 16.0
-# 가운데 층 칸 수가 바뀔 때의 크기
+# Size of the change when hidden layer size mutates
 mut_hid = 0.3
-# 창세 주민의 가운데 층 칸 수가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' hidden layer size is spread (0 = all the same)
 spread_hid = 0.0
-# 가운데 층 칸 수가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether hidden layer size evolves (false = the child gets the parent's value unchanged)
 evolve_hid = true
-# 가운데 층 한 칸을 갖고 있는 데 드는 유지비 (배)
+# Upkeep for having one hidden-layer cell (times)
 hid_keep = 0.01
 
 [genes.swimming]
-# 창세 주민의 헤엄
+# The founding residents' swimming
 first_swim = 0.1
-# 헤엄이 바뀔 때의 크기
+# Size of the change when swimming mutates
 mut_swim = 0.03
-# 창세 주민의 헤엄이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' swimming is spread (0 = all the same)
 spread_swim = 0.0
-# 헤엄이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether swimming evolves (false = the child gets the parent's value unchanged)
 evolve_swim = true
-# 헤엄 유전자가 있는가. 없애면 아무도 헤엄치지 못한다 (모두 0)
+# Whether the swimming gene exists. Removed, nobody can swim (all 0)
 has_swim = true
-# 헤엄 능력 0인 주민이 깊은 물에서 움직일 때 더 드는 힘 (배)
+# Extra effort for a resident with swimming 0 to move in deep water (times)
 swim_cost = 4.0
-# 헤엄 능력 1을 갖고 있는 데 드는 유지비 (배)
+# Upkeep for having swimming 1 (times)
 swim_keep = 0.3
 
 [genes.fur]
-# 창세 주민의 털
+# The founding residents' fur
 first_fur = 0.3
-# 털이 바뀔 때의 크기
+# Size of the change when fur mutates
 mut_fur = 0.03
-# 창세 주민의 털이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' fur is spread (0 = all the same)
 spread_fur = 0.0
-# 털이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether fur evolves (false = the child gets the parent's value unchanged)
 evolve_fur = true
-# 털 유전자가 있는가. 없애면 모두 맨몸이다 (모두 0)
+# Whether the fur gene exists. Removed, everyone is bare (all 0)
 has_fur = true
-# 털 1이 띠를 내리는 정도 (도)
+# How much fur 1 lowers the band (degrees)
 fur_warm = 20.0
 
 [genes.night_vision]
-# 창세 주민의 눈 (낮눈)
+# The founding residents' night vision (day eyes)
 first_night = 0.0
-# 밤눈이 바뀔 때의 크기
+# Size of the change when night vision mutates
 mut_night = 0.05
-# 창세 주민의 밤눈이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' night vision is spread (0 = all the same)
 spread_night = 0.0
-# 밤눈이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether night vision evolves (false = the child gets the parent's value unchanged)
 evolve_night = true
-# 밤눈 유전자가 있는가. 없애면 모두 낮눈이다 (모두 0)
+# Whether the night vision gene exists. Removed, everyone has day eyes (all 0)
 has_night = true
 
 [genes.absorption]
-# 창세 주민의 흡수 (한낮의 기름진 빈 땅에 가만히 있으면 딱 본전인 정도)
+# The founding residents' absorption (just enough to break even standing still on rich bare ground at noon)
 first_absorb = 0.1
-# 흡수가 바뀔 때의 크기
+# Size of the change when absorption mutates
 mut_absorb = 0.03
-# 창세 주민의 흡수가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' absorption is spread (0 = all the same)
 spread_absorb = 0.0
-# 흡수가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether absorption evolves (false = the child gets the parent's value unchanged)
 evolve_absorb = true
-# 흡수 유전자가 있는가. 없애면 아무도 흡수하지 못한다 (모두 0)
+# Whether the absorption gene exists. Removed, nobody can absorb (all 0)
 has_absorb = true
-# (2026-12-27 전에는 10: 흡수만으로 먹고살아 식물 쪽으로 쏠렸다) 흡수 1인 몸이 가장 좋은 자리에서 턴마다 얻는 에너지 = 가만히 있을 때의 유지비 × 이 값
+# Energy a body with absorption 1 gains each turn in the best spot = upkeep at rest x this value (10 before 2026-12-27: residents lived on absorption alone and drifted toward being plants)
 absorb_k = 2.0
 
 [genes.poison_resistance]
-# 창세 주민의 독 내성
+# The founding residents' poison resistance
 first_tol = 0.0
-# 독 내성이 바뀔 때의 크기
+# Size of the change when poison resistance mutates
 mut_tol = 0.03
-# 창세 주민의 독 내성이 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' poison resistance is spread (0 = all the same)
 spread_tol = 0.0
-# 독 내성이 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether poison resistance evolves (false = the child gets the parent's value unchanged)
 evolve_tol = true
-# 독 내성 유전자가 있는가. 없애면 아무도 독에 내성이 없다 (모두 0)
+# Whether the poison resistance gene exists. Removed, nobody resists poison (all 0)
 has_tol = true
-# 내성 1을 갖고 있는 데 드는 유지비 (배, 독마다)
+# Upkeep for having resistance 1 (times, per poison)
 tol_keep = 0.15
 
 [genes.memory_slots]
-# 창세 주민의 메모 칸 수
+# The founding residents' number of memory slots
 first_memo = 2.0
-# 메모 칸 수가 바뀔 때의 크기
+# Size of the change when number of memory slots mutates
 mut_memo = 0.2
-# 창세 주민의 메모 칸 수가 흩어진 너비 (0이면 모두 같은 값)
+# How widely the founding residents' number of memory slots is spread (0 = all the same)
 spread_memo = 0.0
-# 메모 칸 수가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether number of memory slots evolves (false = the child gets the parent's value unchanged)
 evolve_memo = true
-# 메모 칸 유전자가 있는가. 없애면 아무도 기억하지 못한다 (메모 칸 0개)
+# Whether the memory slot gene exists. Removed, nobody can remember (0 memory slots)
 has_memo = true
-# 메모 칸 하나를 갖고 있는 데 드는 유지비 (배)
+# Upkeep for having one memory slot (times)
 memo_keep = 0.03
 
 [genes.pattern]
-# 무늬가 진화하는가 (false면 새끼가 어미의 값을 그대로 받는다)
+# Whether pattern evolves (false = the child gets the parent's value unchanged)
 evolve_mark = true
-# 무늬 유전자가 있는가. 없애면 모두 무늬가 같아서 낯선 냄새가 나지 않는다
+# Whether the pattern gene exists. Removed, everyone has the same pattern, so nobody smells strange
 has_mark = true
