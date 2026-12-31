@@ -20,6 +20,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from nuri.lang import T
+
 NAMES = {"run": "run", "world": "planet", "life": "life", "genes": "life"}
 OLD_NAMES = {"실행": "run", "세계": "world", "주민": "life", "유전자": "genes"}  # 옛 파일과 docs/설정_목록.md의 제목
 TOPS = {**NAMES, **{k: NAMES[v] for k, v in OLD_NAMES.items()}}
@@ -78,13 +80,13 @@ def load(path) -> dict:
             if isinstance(v, dict):
                 walk(v, kind, f"{where}.{k}")
             elif k in got[kind]:
-                raise SystemExit(f"설정 파일에 같은 이름이 두 번 있다: {k} ({where})")
+                raise SystemExit(T(f"설정 파일에 같은 이름이 두 번 있다: {k} ({where})", f"The settings file has the same name twice: {k} ({where})"))
             else:
                 got[kind][k] = v
 
     for top, node in data.items():
         if top not in TOPS or not isinstance(node, dict):
-            raise SystemExit(f"설정 파일의 맨 위 묶음은 {', '.join(NAMES)} 가운데 하나여야 한다: {top}")
+            raise SystemExit(T(f"설정 파일의 맨 위 묶음은 {', '.join(NAMES)} 가운데 하나여야 한다: {top}", f"The top-level groups of a settings file must be one of {', '.join(NAMES)}: {top}"))
         walk(node, TOPS[top], top)
     return got
 
@@ -93,7 +95,7 @@ def apply(cfg, values: dict, what: str) -> None:
     """읽은 값을 설정에 덮어쓴다. 그런 이름이 없으면 멈춘다."""
     for k, v in values.items():
         if not hasattr(cfg, k):
-            raise SystemExit(f"그런 {what} 설정은 없다: {k}")
+            raise SystemExit(T(f"그런 {what} 설정은 없다: {k}", f"No such {what} setting: {k}"))
         old = getattr(cfg, k)
         if isinstance(old, tuple):
             v = tuple(float(x) for x in v)

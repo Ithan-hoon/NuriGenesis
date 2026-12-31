@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from nuri.core import Config, World
+from nuri.lang import T
 
 STEPS = 3000
 EVERY = 500
@@ -33,12 +34,12 @@ def main() -> int:
 
     a, b = run(7), run(7)
     same = a == b
-    print(f"[1] 같은 seed, 두 번 실행 → 해시 {len(a)}개 일치: {same}")
+    print(T(f"[1] 같은 seed, 두 번 실행 → 해시 {len(a)}개 일치: {same}", f"[1] same seed, run twice → {len(a)} hashes match: {same}"))
     ok &= same
 
     c = run(8)
     differ = a[-1] != c[-1]
-    print(f"[2] 다른 seed → 결과 다름: {differ}")
+    print(T(f"[2] 다른 seed → 결과 다름: {differ}", f"[2] different seed → results differ: {differ}"))
     ok &= differ
 
     w = World(Config(seed=7))
@@ -51,10 +52,10 @@ def main() -> int:
     for _ in range(STEPS - STEPS // 2):
         w2.step()
     resumed = w2.state_hash() == a[-1]
-    print(f"[3] 저장 후 이어 돌리기 → 한 번에 돌린 것과 일치: {resumed}")
+    print(T(f"[3] 저장 후 이어 돌리기 → 한 번에 돌린 것과 일치: {resumed}", f"[3] save and continue → matches a single run: {resumed}"))
     ok &= resumed
 
-    print("통과" if ok else "실패")
+    print(T("통과", "passed") if ok else T("실패", "failed"))
     return 0 if ok else 1
 
 

@@ -157,7 +157,7 @@ elif saved.exists():
     print(T(f"저장해 둔 세계를 읽음: {saved}", f"Loaded a saved world: {saved}"), flush=True)
 else:
     pcfg = PlanetConfig(seed=a.seed, width=a.size, height=a.size, island=a.island)
-    settings.apply(pcfg, conf["planet"], "세계")
+    settings.apply(pcfg, conf["planet"], T("세계", "world"))
     w = Planet(pcfg)
     year = w.cfg.year
     for _ in range(year):
@@ -180,7 +180,7 @@ print(T(f"주민을 올리기 전: 식물이 있는 땅 {(w.plant[land] > 0).mea
 sh = w.shallow
 print(T(f"얕은 바다 {sh.sum()}칸 (땅 {land.sum()}칸), 해초가 있는 얕은 바다 {(w.plant[sh] > 0).mean():.0%}, 우거진 곳 {(w.plant[sh] > 0.3).mean():.0%}, 물살이 유전자: 땅 {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / 바다 {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}", f"Shallow sea {sh.sum()} cells (land {land.sum()} cells), shallow sea with seaweed {(w.plant[sh] > 0).mean():.0%}, lush {(w.plant[sh] > 0.3).mean():.0%}, water-living gene: land {w.gene[land & (w.plant > 0.05)][:, 4].mean():.2f} / sea {w.gene[sh & (w.plant > 0.05)][:, 4].mean() if (sh & (w.plant > 0.05)).any() else 0:.2f}"), flush=True)
 lcfg = LifeConfig(seed=a.seed if a.life_seed is None else a.life_seed, init_pop=a.pop, min_pop=0 if a.no_seed else a.pop, body_mode=not a.no_body)
-settings.apply(lcfg, conf["life"], "주민")
+settings.apply(lcfg, conf["life"], T("주민", "resident"))
 if not a.cont:
     print(T(f"번호: 세계 {a.seed}, 주민 {lcfg.seed}", f"Numbers: world {a.seed}, residents {lcfg.seed}"), flush=True)
 if a.plant_energy is not None:
@@ -196,7 +196,7 @@ if a.set:
 life = resumed if a.cont else Life(w, lcfg)  # 멈춘 자리에서 이을 때는 저장한 주민과 그 설정을 그대로 쓴다
 if resumed is not None and not a.cont:
     life = resumed
-    settings.apply(life.cfg, conf["life"], "주민")  # 이어 돌릴 때도 설정 파일의 값을 덮어쓴다
+    settings.apply(life.cfg, conf["life"], T("주민", "resident"))  # 이어 돌릴 때도 설정 파일의 값을 덮어쓴다
     for kv in a.set:  # 이어 돌릴 때 바꾼 수치는 저장된 주민의 설정에 덮어쓴다
         k, v = kv.split("=")
         setattr(life.cfg, k, type(getattr(lcfg, k))(float(v)))

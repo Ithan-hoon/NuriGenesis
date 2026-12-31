@@ -62,6 +62,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from nuri.lang import T
+
 from nuri.core import DIAGONAL, DIRS
 
 A_FWD, A_LEFT, A_RIGHT, A_MOUTH, A_REST, A_REPRO, A_BITE, A_SNIFF, A_SPIT = range(9)  # 앞으로, 왼쪽으로 돌기, 오른쪽으로 돌기, 입에 넣기, 쉬기, 번식, 물기, 킁킁, 뱉기
@@ -392,7 +394,7 @@ class Life:
         full = np.asarray(full, dtype=np.float32)
         self.genome_width = full.shape[1]  # 옛 기록은 유전자 수가 다를 수 있다
         if full.shape[1] < N_BRAIN:
-            raise ValueError("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (입력과 출력의 수가 바뀌었다). 이 저장 파일의 주민은 쓸 수 없다.")
+            raise ValueError(T("저장한 주민의 뇌와 지금의 뇌는 모양이 다르다 (입력과 출력의 수가 바뀌었다). 이 저장 파일의 주민은 쓸 수 없다.", "The saved residents' brains have a different shape from the current code (the number of inputs and outputs changed). The residents in this file cannot be used."))
         self.brain = np.ascontiguousarray(full[:, :N_BRAIN])
         t = full[:, N_BRAIN:]
         self.traits = np.zeros((len(full), N_PARAMS - N_BRAIN), dtype=np.float32)
