@@ -327,10 +327,10 @@ class _Genome:
         if isinstance(key, tuple):
             rows, col = key
             if isinstance(col, slice):
-                assert col.start is not None and col.start >= N_BRAIN, "뇌의 연결은 Life.brain으로 읽는다"
+                assert col.start is not None and col.start >= N_BRAIN, T("뇌의 연결은 Life.brain으로 읽는다", "Read the brain's connections through Life.brain")
                 col = slice(col.start - N_BRAIN, None if col.stop is None else col.stop - N_BRAIN, col.step)
             else:
-                assert col >= N_BRAIN, "뇌의 연결은 Life.brain으로 읽는다"
+                assert col >= N_BRAIN, T("뇌의 연결은 Life.brain으로 읽는다", "Read the brain's connections through Life.brain")
                 col = col - N_BRAIN
             return life.traits[rows, col]
         return np.concatenate([life._brain_rows(key), life.traits[key]], axis=1)  # 한 줄 전체 (뇌 + 몸의 유전자)

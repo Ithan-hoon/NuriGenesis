@@ -136,7 +136,7 @@ def differences(cfg, values: dict) -> list:
             old = getattr(cfg, k)
             same = tuple(old) == tuple(v) if isinstance(old, tuple) else float(old) == float(v)
             if not same:
-                out.append(f"{k}: 파일 {v}, 세계 {old}")
+                out.append(T(f"{k}: 파일 {v}, 세계 {old}", f"{k}: file {v}, world {old}"))
     return out
 
 
