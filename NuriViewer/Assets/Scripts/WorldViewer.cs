@@ -1732,6 +1732,11 @@ public class WorldViewer : MonoBehaviour
             }
             else if (ev.keyCode == KeyCode.RightArrow) { playing = false; pos = Mathf.Min((int)pos + 1, frameCount - 1); ev.Use(); }
             else if (ev.keyCode == KeyCode.LeftArrow) { playing = false; follow = false; pos = Mathf.Max((int)pos - 1, 0); ev.Use(); }
+            else if (ev.keyCode == KeyCode.G)   // 복사해 둔 주민 번호로 찾아 따라간다 (장면을 찾는 도구가 알려 준 번호를 붙여 쓰려고)
+            {
+                if (int.TryParse((GUIUtility.systemCopyBuffer ?? "").Trim(), out int want) && now.index.ContainsKey(want)) { selectedId = want; spectate = false; }
+                ev.Use();
+            }
             else if (ev.keyCode == KeyCode.Alpha1) { mode = 0; ev.Use(); }
             else if (ev.keyCode == KeyCode.Alpha2) { mode = 1; ev.Use(); }
             else if (ev.keyCode == KeyCode.Alpha3) { mode = 2; ev.Use(); }
