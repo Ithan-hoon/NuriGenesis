@@ -1,0 +1,48 @@
+The sound files in this folder are NOT covered by the MIT license of this repository.
+
+They are AI-generated voice clips, made with ElevenLabs text-to-speech. They are not
+recordings of a real person speaking these lines.
+
+They are here only so that the Nuri viewer can play them. Their use is subject to the
+ElevenLabs Terms of Use and Prohibited Use Policy:
+  https://elevenlabs.io/terms-of-use
+  https://elevenlabs.io/use-policy
+
+In particular:
+  - Do not use these files to develop, train, fine-tune, or improve any AI model, and do
+    not include them in a dataset for those purposes.
+  - Do not redistribute these files on their own, as samples, or as part of a sound
+    library. Keeping them in a copy or fork of this repository, as part of the viewer,
+    is fine.
+  - Do not use them in any other project.
+
+If you want voices in your own build, replace these files with your own. The viewer
+loads whatever is in this folder under the same file names (mouth, swallow, spit, bite,
+bitten, strain, birth, rest, sniff; add _2, _3 ... for variants).
+
+There are two voices: this folder and ../voice. A resident with an even number
+speaks with this one, a resident with an odd number with the other.
+
+The sounds in ../cute were drawn with plain arithmetic (no model) and are MIT like
+the rest of the repository.
+
+----
+
+이 폴더의 소리 파일은 이 저장소의 MIT 라이선스에 들지 않는다.
+
+ElevenLabs의 글 읽어 주기로 만든, AI가 만든 목소리다. 실제 사람이 이 말을 녹음한 것이 아니다.
+
+누리 뷰어가 틀 수 있게 하려고 둔 것이다. 쓰는 조건은 ElevenLabs의 이용 약관과 금지 사용
+정책을 따른다 (주소는 위에).
+
+  - AI 모델을 만들거나 학습시키거나 고치는 데 쓰지 않는다. 그런 데이터 묶음에 넣지 않는다.
+  - 이 파일만 따로, 샘플로, 소리 자료 묶음으로 다시 나눠 주지 않는다. 뷰어의 한 부분으로
+    이 저장소를 복사하거나 포크하는 것은 괜찮다.
+  - 다른 일에 쓰지 않는다.
+
+제 목소리를 넣고 싶으면 이 파일들을 제 것으로 바꾸면 된다. 뷰어는 이 폴더에서 같은 이름의
+파일을 읽는다.
+
+목소리는 둘이다: 이 폴더와 ../voice. 주민 번호가 짝수면 이쪽, 홀수면 저쪽 목소리로 말한다.
+
+../cute 의 효과음은 모델 없이 숫자로 그린 것이고, 저장소의 다른 것과 같이 MIT다.

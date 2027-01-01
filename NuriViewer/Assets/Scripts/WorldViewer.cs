@@ -30,7 +30,7 @@ public class WorldViewer : MonoBehaviour
 
     const string PrefKey = "nuri_world_path";
     const string LangKey = "nuri_lang";
-    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min", OverWaitKey = "nuri_over_wait", LapseFpsKey = "nuri_over_lapse_fps", LapseLoopKey = "nuri_over_lapse_loop", UiScaleKey = "nuri_ui_scale";
+    const string SpecPickKey = "nuri_spec_pick", SpecTimedKey = "nuri_spec_timed", SpecStayKey = "nuri_spec_stay", SpecTurnKey = "nuri_spec_turn_min", OverWaitKey = "nuri_over_wait", LapseFpsKey = "nuri_over_lapse_fps", LapseLoopKey = "nuri_over_lapse_loop", UiScaleKey = "nuri_ui_scale", SfxKey = "nuri_sfx", SfxKindKey = "nuri_sfx_kind";
     static bool english = false;   // 설정 창에서 고른다
     static string T(string ko, string en) { return english ? en : ko; }
     const int FileHead = 4 + 5 * 4;
@@ -118,6 +118,29 @@ public class WorldViewer : MonoBehaviour
     float specSince = 0f;        // 지금 주민을 따라가기 시작한 때
     int specLast = -1;           // 관전 카메라가 지금 따라가는 주민 (손으로 고른 주민으로 바뀌면 시간을 다시 잰다)
     bool specOver = false;       // 주민이 하나도 없다: 멸망 화면을 띄운다
+
+    // 주민의 소리: 따라가는 주민이 한 일에 맞춰 짧은 소리를 낸다 (Assets/Resources/Sfx 의 wav. 없는 소리는 건너뛴다). 걷기와 돌기는 언제나 효과음이다 (목소리를 골라도).
+    static readonly string[] SfxNames = { "mouth", "swallow", "spit", "bite", "bitten", "strain", "birth", "rest", "sniff", "step", "turn" };   // 냠, 꿀꺽, 퉤, 콱, 악, 끙, 뿅, 하암, 킁킁, 걷기, 돌기
+    static readonly float[] SfxGap = { 0f, 0f, 0f, 0f, 0f, 0.3f, 0f, 2f, 1f, 0f, 0f };        // 같은 소리를 다시 내기까지 쉬는 시간 (초): 쉬기와 킁킁은 이어서 고르는 일이 많다
+    static readonly float[] SfxLoud = { 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 0.35f, 0.35f };  // 소리의 크기: 행동의 소리는 다 같게, 걷기와 돌기만 작게
+    const int SfxMouth = 0, SfxSwallow = 1, SfxSpit = 2, SfxBite = 3, SfxBitten = 4, SfxStrain = 5, SfxBirth = 6, SfxRest = 7, SfxSniff = 8, SfxStep = 9, SfxTurn = 10;
+    bool sfxOn = true;
+    int sfxKind = 0;             // 0 = 효과음 (Sfx/cute), 1 = 목소리 (Sfx/voice)
+    AudioSource sfx, sfxFeet;   // sfx: 행동의 소리 (한 번에 하나: 나고 있는 동안의 행동은 소리가 없다), sfxFeet: 걷기와 돌기 (겹쳐도 된다)
+    AudioClip[] sfxClips;
+    AudioClip[][] sfxMore;   // 같은 행동의 다른 소리들 (이름 뒤에 _2, _3 ... 이 붙은 파일). 있으면 틀 때마다 아무거나 하나를 고른다
+    float sfxPlayedLen;      // 방금 튼 행동 소리의 길이
+    AudioClip[][] sfxGrown;  // 둘째 목소리 (Sfx/voice_calm, 단아한 쪽). 없는 행동은 첫째 목소리 (Sfx/voice, 귀여운 쪽)를 쓴다
+    bool sfxIsGrown;         // 따라가는 주민이 둘째 목소리인가: 주민 번호가 짝수면 둘째, 홀수면 첫째 (주민마다 목소리가 하나로 정해진다)
+    float[] sfxLast;
+    int sfxFrame = -1, sfxId = -1, sfxHold, sfxWeak, sfxEnergy, sfxWet; float sfxX, sfxY;   // 바로 앞 장면의 그 주민 (입에 든 양, 낳은 뒤 약해진 정도, 에너지, 물기)
+    // 목소리가 날 때 주민의 머리 위에 잠깐 뜨는 말 (입도 몸짓도 없는 주민이 소리만 내면 누가 말하는지 안 보인다). 소리가 실제로 난 때만 뜬다
+    static readonly string[] SayKo = { "누리?", "누누리!", "누릿", "누리!", "누릿!", "누...리?", "누리누리!", "누~리~", "누누" };
+    static readonly string[] SayEn = { "Nuri?", "Nunuri!", "Nurit", "Nuri!", "Nurit!", "Nu...ri?", "Nuri-nuri!", "Nu~ri~", "Nunu" };
+    int sayQ = -1, sayId = -1; float sayAt, sayLen;
+    // 행동마다의 몸짓: 소리가 나는 동안 따라가는 주민의 몸이 그 행동답게 움직인다 (위에서 본 동그란 몸이라 옮기기, 키우기, 납작하게 하기로만)
+    const bool Gestures = true;
+    int sfxLater = -1; float sfxLaterAt;                                    // 조금 있다가 낼 소리 (냠 다음의 꿀꺽)
     int overPhase = 0;           // 멸망 뒤의 흐름: 0 없음, 1 멸망 글, 2 그 세상의 타임랩스를 한 번 트는 중, 3 다 틀고 다시 멸망 글 (끝)
     float overAt = 0f;           // 멸망 글을 띄운 때
     float overWait = 10f;        // 멸망 글을 이만큼 띄워 둔 뒤 타임랩스로 넘어간다 (초). 설정 창에서 바꾼다
@@ -162,6 +185,9 @@ public class WorldViewer : MonoBehaviour
         lapseFps = Mathf.Clamp(PlayerPrefs.GetFloat(LapseFpsKey, 8f), 1f, 32f);
         lapseLoop = PlayerPrefs.GetInt(LapseLoopKey, 0) == 1;
         uiUser = Mathf.Clamp(PlayerPrefs.GetFloat(UiScaleKey, 1f), 0.5f, 2f);
+        sfxOn = PlayerPrefs.GetInt(SfxKey, 1) == 1;
+        sfxKind = PlayerPrefs.GetInt(SfxKindKey, 0);
+        SfxReady();
         // 글꼴: Pretendard (SIL Open Font License 1.1, Assets/Resources/Fonts 에 허락 글과 같이 있다). 컴퓨터에 깔린 글꼴은 쓰지 않는다
         font = Resources.Load<Font>("Fonts/Pretendard-Regular");
         white = Texture2D.whiteTexture;
@@ -579,12 +605,102 @@ public class WorldViewer : MonoBehaviour
             hasNext = idx + 1 < frameCount;
             if (hasNext) ReadCrowd(idx + 1, next); else next.n = 0;
             shown = idx;
+            Sfx(idx);
         }
         catch (Exception e) { error = e.Message; }
     }
 
+    // 소리를 낼 채비. 에디터에서 트는 중에 코드가 다시 읽히면 이것들이 비므로, 소리를 낼 때마다 비었는지 보고 다시 갖춘다.
+    void SfxReady()
+    {
+        if (sfx != null && sfxFeet != null && sfxClips != null && sfxMore != null && sfxGrown != null && sfxLast != null) return;
+        var have = gameObject.GetComponents<AudioSource>();
+        sfx = have.Length > 0 ? have[0] : gameObject.AddComponent<AudioSource>();
+        sfxFeet = have.Length > 1 ? have[1] : gameObject.AddComponent<AudioSource>();
+        sfx.playOnAwake = false; sfx.spatialBlend = 0f; sfx.loop = false;
+        sfxFeet.playOnAwake = false; sfxFeet.spatialBlend = 0f;
+        if (FindAnyObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
+        sfxClips = new AudioClip[SfxNames.Length];
+        sfxLast = new float[SfxNames.Length];
+        sfxMore = new AudioClip[SfxNames.Length][];
+        sfxGrown = new AudioClip[SfxNames.Length][];
+        for (int q = 0; q < SfxNames.Length; q++)
+        {
+            string at = "Sfx/" + (sfxKind == 1 && q < SfxStep ? "voice/" : "cute/") + SfxNames[q];
+            sfxClips[q] = Resources.Load<AudioClip>(at);
+            var more = new List<AudioClip>();
+            if (sfxClips[q] != null) more.Add(sfxClips[q]);
+            for (int k = 2; k <= 6; k++) { var c = Resources.Load<AudioClip>(at + "_" + k); if (c == null) break; more.Add(c); }
+            sfxMore[q] = more.ToArray();
+            var big = new List<AudioClip>();
+            if (sfxKind == 1 && q < SfxStep)
+            {
+                string g = "Sfx/voice_calm/" + SfxNames[q];
+                var c0 = Resources.Load<AudioClip>(g);
+                if (c0 != null) big.Add(c0);
+                for (int k = 2; k <= 6 && c0 != null; k++) { var c = Resources.Load<AudioClip>(g + "_" + k); if (c == null) break; big.Add(c); }
+            }
+            sfxGrown[q] = big.ToArray();
+            sfxLast[q] = -100f;
+        }
+    }
+
+    void Play(int q, float after = 0f)
+    {
+        SfxReady();
+        if (after > 0f) { sfxLater = q; sfxLaterAt = Time.unscaledTime + after; return; }
+        bool grownHas = sfxIsGrown && q < SfxStep && sfxGrown[q].Length > 0;   // 첫째 목소리에 없는 소리도 둘째 목소리에 있으면 난다
+        if ((sfxClips[q] == null && !grownHas) || Time.unscaledTime - sfxLast[q] < SfxGap[q]) return;
+        if (q >= SfxStep) { sfxFeet.PlayOneShot(sfxClips[q], SfxLoud[q]); return; }
+        // 앞의 소리가 아직 나고 있으면 새 소리는 버린다 (끊고 새로 내면 빠르게 틀 때 앞 글자만 쌓인다: "누누누누리")
+        if (sfx.isPlaying) return;
+        sfxLast[q] = Time.unscaledTime;
+        var pick = grownHas ? sfxGrown[q] : sfxMore[q];   // 짝수 번호면 둘째 목소리 (있을 때)
+        sfx.clip = pick.Length > 1 ? pick[UnityEngine.Random.Range(0, pick.Length)] : (pick.Length == 1 ? pick[0] : sfxClips[q]);
+        sfxPlayedLen = sfx.clip.length;
+        sfx.volume = SfxLoud[q];
+        sfx.Play();
+        if (sfxKind == 1) { sayQ = q; sayId = selectedId; sayAt = Time.unscaledTime; sayLen = sfxPlayedLen; }
+    }
+
+    // 따라가는 주민이 이 장면에서 한 일에 소리를 낸다. 바로 앞 장면에서 이어 온 때만 (건너뛰거나 되감으면 내지 않는다. 끝을 따라갈 때는 아래를 본다).
+    void Sfx(int idx)
+    {
+        int i;
+        if (!sfxOn || version < 22 || selectedId < 0 || !now.index.TryGetValue(selectedId, out i)) { sfxFrame = -1; return; }
+        int hold = now.hold[i], weak = now.weak[i], energy = now.energy[i], wet = now.wet[i], a = now.action[i];
+        sfxIsGrown = selectedId % 2 == 0;
+        // 이어서 틀 때는 바로 앞 장면에서 온 때만. 끝을 따라갈 때는 장면이 몇 개씩 한꺼번에 늘어나므로 조금 건너뛴 것도 이어진 것으로 본다.
+        if (sfxId == selectedId && sfxFrame >= 0 && (idx == sfxFrame + 1 || (follow && idx > sfxFrame && idx - sfxFrame <= 16)))
+        {
+            bool born = weak > sfxWeak + 8;                                  // 낳으면 약해진 정도가 확 오른다
+            bool ate = a == 3 && now.swallow[i] != 0 && hold == 0 && (energy > sfxEnergy || wet > sfxWet);   // 넣자마자 삼킴: 에너지나 물기가 찼을 때만
+            bool gulp = (sfxHold > 0 && hold == 0 && a != 8) || ate;         // 입에 들었던 것이 없어졌다 (뱉은 것이 아니면 삼킨 것)
+            if ((now.water[i] & 4) != 0) Play(SfxBitten);
+            if (born) Play(SfxBirth);
+            else if (a == 5) Play(SfxStrain);
+            if (a == 3) { sfxPlayedLen = 0f; Play(SfxMouth); if (gulp) Play(SfxSwallow, sfxPlayedLen + 0.03f); }   // 꿀꺽은 냠이 끝난 바로 뒤에
+            else if (gulp) Play(SfxSwallow);
+            if (a == 8) Play(SfxSpit);   // 입이 비어 있어도 (입에 넣기도 고르기만 하면 소리가 난다)
+            if (a == 6) Play(SfxBite);
+            if (a == 4) Play(SfxRest);
+            if (a == 7) Play(SfxSniff);
+            if (a == 0 && (now.x[i] != sfxX || now.y[i] != sfxY)) Play(SfxStep);   // 앞으로: 자리가 바뀌었을 때만 (막혀서 못 간 걸음은 소리가 없다)
+            if (a == 1 || a == 2) Play(SfxTurn);
+        }
+        sfxFrame = idx; sfxId = selectedId; sfxHold = hold; sfxWeak = weak; sfxEnergy = energy; sfxWet = wet; sfxX = now.x[i]; sfxY = now.y[i];
+    }
+
+    // 재생과 정지. 끝을 따라가는 중이면 따라가기를 풀고 그 자리에 멈춘다 (따라가는 동안은 언제나 맨 끝을 보여 주므로 정지가 듣지 않았다).
+    void TogglePlay()
+    {
+        if (follow) { follow = false; playing = false; }
+        else playing = !playing;
+    }
+
     void Update()
     {
+        if (sfxLater >= 0 && Time.unscaledTime >= sfxLaterAt) { int q = sfxLater; sfxLater = -1; if (sfxOn) Play(q); }
         if (fs == null || !active) return;
         scanTimer += Time.unscaledDeltaTime;
         if (scanTimer > 0.5f)
@@ -890,8 +1006,29 @@ public class WorldViewer : MonoBehaviour
             Vector2 p = ToScreen(Where(i, frac));
             if (p.x < -20f || p.y < -20f || p.x > mainW + 20f || p.y > mainH + 20f) continue;
             float size = Mathf.Max(3f, cellPx * (0.35f + 0.65f * Mathf.Sqrt(Mathf.Clamp(now.body[i], 0f, 4f))));
-            var r = new Rect(p.x - size / 2f, p.y - size / 2f, size, size);
             bool sel = now.id[i] == selectedId;
+            float wide = 1f, tall = 1f;   // 몸을 옆으로, 위아래로 늘이는 배율 (쉬기: 납작하게 퍼진다)
+            float gt = Time.unscaledTime - sayAt;
+            if (Gestures && sel && sfxOn && sayQ >= 0 && sayId == selectedId && gt < sayLen && now.face[i] < 8)
+            {
+                float u = gt / Mathf.Max(0.05f, sayLen), k = Mathf.Sin(Mathf.PI * u);   // k: 갔다가 돌아오는 모양 (0 → 1 → 0)
+                float ga = now.face[i] * Mathf.PI / 4f, fx = Mathf.Sin(ga), fy = -Mathf.Cos(ga);   // 향한 쪽
+                float go = 0f, side = 0f;   // 앞으로, 옆으로 옮기는 양 (몸 크기의 몇 배)
+                switch (sayQ)
+                {
+                    case SfxMouth: go = 0.3f * k; break;                                                    // 입에 넣기: 앞으로 쭉 갔다 온다
+                    case SfxSwallow: size *= 1f + 0.16f * k; break;                                         // 삼킴: 꿀꺽, 몸이 불룩
+                    case SfxSpit: go = -0.25f * k; break;                                                   // 뱉기: 뒤로 움찔
+                    case SfxBite: go = 0.55f * (u < 0.2f ? u / 0.2f : 1f - (u - 0.2f) / 0.8f); break;       // 물기: 앞으로 콱, 천천히 돌아온다
+                    case SfxBitten: side = 0.16f * Mathf.Sin(u * Mathf.PI * 14f) * (1f - u); break;         // 물림: 부르르
+                    case SfxStrain: size *= 1f + 0.12f * u; side = 0.04f * Mathf.Sin(u * Mathf.PI * 30f); break;   // 못 낳음: 힘주며 부풀다가 떤다
+                    case SfxBirth: size *= 1f + 0.3f * k; break;                                            // 낳음: 크게 부푼다
+                    case SfxRest: wide = 1f + 0.22f * k; tall = 1f - 0.2f * k; break;                       // 쉬기: 납작하게 퍼진다
+                    case SfxSniff: go = 0.12f * Mathf.Abs(Mathf.Sin(u * Mathf.PI * 3f)); break;             // 킁킁: 앞쪽으로 씰룩씰룩
+                }
+                p.x += (fx * go - fy * side) * size; p.y += (fy * go + fx * side) * size;
+            }
+            var r = new Rect(p.x - size * wide / 2f, p.y - size * tall / 2f, size * wide, size * tall);
             bool pass = Pass(i);
             if (sel)
             {
@@ -1180,7 +1317,7 @@ public class WorldViewer : MonoBehaviour
         float en = now.energy[i] / 255f, fat = Mathf.Clamp01((sbyte)now.mind[b + 105] / 127f), wet = now.wet[i] / 255f;
         Stat(x0, y, k++, T("에너지", "Energy"), en, Pct(en), en < 0.25f ? cBad : cNow);
         Stat(x0, y, k++, T("살집", "Fat"), fat, Pct(fat), fat < 0.25f ? cBad : cNow);
-        Stat(x0, y, k++, T("물기", "Water"), wet, Pct(wet), wet < 0.25f ? cBad : cNow);
+        Stat(x0, y, k++, T("수분", "Water"), wet, Pct(wet), wet < 0.25f ? cBad : cNow);
         float fl = (sbyte)now.feel[i] / 127f;
         Stat(x0, y, k++, fl < -0.02f ? T("춥다", "Cold") : fl > 0.02f ? T("덥다", "Hot") : T("편하다", "Comfy"), Mathf.Abs(fl), Mathf.Abs(fl) > 0.02f ? string.Format(T("{0:0}도", "{0:0}°"), Mathf.Abs(fl) * 10f) : "", fl < 0f ? new Color(0.25f, 0.45f, 0.85f) : cBad);
         float pf = Mathf.Clamp01((sbyte)now.mind[b + 100] / 127f), wf = Mathf.Clamp01((sbyte)now.mind[b + 101] / 127f);
@@ -1434,7 +1571,7 @@ public class WorldViewer : MonoBehaviour
 
         // 자기 몸
         float by = y0 + 142f;
-        string[] me = { T("에너지", "Energy"), T("몸 크기", "Size"), T("물기", "Water"), T("살집", "Fat") };   // 살집: 가득 = 뼈대만큼 참, 빈 것 = 죽는 선
+        string[] me = { T("에너지", "Energy"), T("몸 크기", "Size"), T("수분", "Water"), T("살집", "Fat") };   // 살집: 가득 = 뼈대만큼 참, 빈 것 = 죽는 선
         int meCount = nIn - 99;
         float meStep = 396f / meCount;
         for (int k = 0; k < meCount; k++)
@@ -1585,7 +1722,7 @@ public class WorldViewer : MonoBehaviour
         GUI.enabled = !Modal;   // 메뉴나 설정 창이 떠 있으면 뒤의 버튼은 눌리지 않는다
         if (ev.type == EventType.KeyDown && GUIUtility.keyboardControl == 0 && !Modal)
         {
-            if (ev.keyCode == KeyCode.Space) { playing = !playing; ev.Use(); }
+            if (ev.keyCode == KeyCode.Space) { TogglePlay(); ev.Use(); }
             else if ((ev.keyCode == KeyCode.PageDown || ev.keyCode == KeyCode.PageUp) && IsPiece(path))
             {
                 // 다음 조각 / 앞 조각
@@ -1644,6 +1781,26 @@ public class WorldViewer : MonoBehaviour
         if (ready && ev.type == EventType.Repaint && showCreatures && now.n > 0) DrawCreatures(frac);
         if (ready && ev.type == EventType.Repaint && version >= 5 && version < 8 && selIndex >= 0) DrawBrain(selIndex, mainH);   // 옛 기록의 뇌 화면은 지도 위에 그대로
         GUI.EndGroup();
+        // 따라가는 주민이 방금 낸 말: 머리 위에 떠서 조금 올라가다가 소리가 끝나면 옅어진다 (따라가는 주민은 언제나 지도 한가운데에 있다)
+        if (ready && ev.type == EventType.Repaint && sfxOn && sayQ >= 0 && selIndex >= 0 && sayId == selectedId)
+        {
+            float t = Time.unscaledTime - sayAt, fade = 0.3f;
+            if (t > sayLen + fade) sayQ = -1;
+            else
+            {
+                float al = t < sayLen ? 1f : 1f - (t - sayLen) / fade;
+                var st = new GUIStyle(GUI.skin.label) { fontSize = 20, alignment = TextAnchor.MiddleCenter };
+                string say = T(SayKo[sayQ], SayEn[sayQ]);
+                var sr = new Rect(mainRect.center.x - 100f, mainRect.center.y - Mathf.Max(cellPx * 0.9f, 16f) - 30f - 10f * Mathf.Clamp01(t / (sayLen + fade)), 200f, 30f);
+                GUI.color = new Color(0f, 0f, 0f, 0.85f * al);
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        if (dx != 0 || dy != 0) GUI.Label(new Rect(sr.x + dx * 2f, sr.y + dy * 2f, sr.width, sr.height), say, st);
+                GUI.color = new Color(1f, 1f, 1f, al);
+                GUI.Label(sr, say, st);
+                GUI.color = Color.white;
+            }
+        }
 
         // ---- 위 띠: 지금이 언제인지, 주민 수, 기록·설명 버튼
         Fill(new Rect(0, 0, SW, topH), panelCol);
@@ -1678,6 +1835,8 @@ public class WorldViewer : MonoBehaviour
             if (version >= 3 && IconButton(new Rect(SW - pad - 110f, 2f, 34f, 26f), IcCam, T("관전 카메라 (알아서 주민을 골라 따라가고, 죽으면 다른 주민으로 옮겨 간다)", "Spectator camera (picks a resident to follow, moves on when it dies)"), spectate))
             {
                 spectate = !spectate; specGoneAt = -1f;
+                // 켤 때 가까이 당긴다: 주민의 몸짓과 머리 위의 말이 보이게 한 칸이 40픽셀쯤 되도록 (이미 더 가까우면 그대로)
+                if (spectate && width > 0) zoom = Mathf.Clamp(Mathf.Max(zoom, 40f / Mathf.Max(mainW / width, mainH / height)), 1f, 64f);
                 if (spectate && !now.index.ContainsKey(selectedId)) selectedId = -1;   // 죽은 주민을 붙들고 있었으면 바로 새로 고른다
             }
             if (IconButton(new Rect(SW - pad - 72f, 2f, 34f, 26f), IcWhole, T("전체 보기", "Whole world"), false)) { zoom = 1f; center = new Vector2(0.5f, 0.5f); selectedId = -1; spectate = false; }
@@ -1709,8 +1868,10 @@ public class WorldViewer : MonoBehaviour
                 // 조각으로 쌓인 세계: 막대 하나가 조각 전부를 덮는다. 지워진 해는 건너뛰고 있는 조각만 이어 붙인다
                 int per = Mathf.Max(1, Mathf.Max(frameCount, year / 4));   // 조각 하나의 장면 수 (반 해, 주민은 2턴마다)
                 float all = pieceAt * per + Mathf.Min(pos, per - 1);
-                GUI.Label(new Rect(pad, ty + 2f, 190f, 22f), string.Format(T("프레임 {0} / {1}", "Frame {0} / {1}"), (int)all + 1, pieceList.Count * per));
-                float na = GUI.HorizontalSlider(barRect, all, 0f, pieceList.Count * per - 1);
+                // 마지막 조각은 덜 찬 것일 수 있다 (세상이 반 해의 중간에서 멈췄다). 그 조각을 열고 있으면 실제 장면 수로 센다
+                int total = pieceAt == pieceList.Count - 1 ? pieceAt * per + frameCount : pieceList.Count * per;
+                GUI.Label(new Rect(pad, ty + 2f, 190f, 22f), string.Format(T("프레임 {0} / {1}", "Frame {0} / {1}"), (int)all + 1, total));
+                float na = GUI.HorizontalSlider(barRect, all, 0f, total - 1);
                 if (Mathf.Abs(na - all) > 0.001f)
                 {
                     playing = false; follow = false;
@@ -1760,7 +1921,7 @@ public class WorldViewer : MonoBehaviour
             // ---- 지도 오른쪽 아래: 아이콘 버튼 (마우스를 올리면 이름이 뜬다)
             if (ev.type == EventType.Repaint) { Fill(tools, floatCol); GUI.color = Color.white; }
             float bx = tools.x + 8f, by = tools.y + 8f;
-            if (IconButton(new Rect(bx, by, bw, bh), playing ? IcPause : IcPlay, playing ? T("정지 (스페이스)", "Pause (space)") : T("재생 (스페이스)", "Play (space)"), false)) playing = !playing;
+            if (IconButton(new Rect(bx, by, bw, bh), playing ? IcPause : IcPlay, playing ? T("정지 (스페이스)", "Pause (space)") : T("재생 (스페이스)", "Play (space)"), false)) TogglePlay();
             if (IconButton(new Rect(bx + bs, by, bw, bh), IcStart, T("처음으로", "To start"), false)) { if (pieceAt > 0) SwitchPiece(pieceList[0]); pos = 0f; follow = false; }
             if (IconButton(new Rect(bx + 2f * bs, by, bw, bh), IcEnd, T("끝 따라가기 (돌고 있는 기록의 맨 끝을 본다)", "Follow the end (of a world still running)"), follow)) follow = !follow;
             if (version >= 11 && IconButton(new Rect(bx + 3f * bs, by, bw, bh), IcDist, T("분포 보기 (유전자마다 주민들이 어디에 몰려 있나)", "Distribution (where residents cluster, per gene)"), showDist)) showDist = !showDist;
@@ -1968,7 +2129,7 @@ public class WorldViewer : MonoBehaviour
         // ---- 설정 창 (메뉴의 "설정"): 설정들만 모아 놓는다. 세상의 설정 (TOML)도 나중에 여기에
         if (showSettings)
         {
-            var sr = new Rect(SW / 2f - 190f, SH / 2f - 300f, 380f, 600f);
+            var sr = new Rect(SW / 2f - 190f, SH / 2f - 330f, 380f, 660f);
             Fill(new Rect(0, 0, SW, SH), dimCol);
             Fill(sr, winCol);
             Outline(sr, edgeCol, 1f);
@@ -2022,8 +2183,18 @@ public class WorldViewer : MonoBehaviour
             if (GUI.Button(new Rect(x1 + sw - 92f, y0 + 448f, 44f, 30f), "-")) { uiUser = Mathf.Max(0.5f, uiUser - 0.25f); PlayerPrefs.SetFloat(UiScaleKey, uiUser); }
             if (GUI.Button(new Rect(x1 + sw - 44f, y0 + 448f, 44f, 30f), "+")) { uiUser = Mathf.Min(2f, uiUser + 0.25f); PlayerPrefs.SetFloat(UiScaleKey, uiUser); }
 
-            if (GUI.Button(new Rect(x1, y0 + 506f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
-            if (GUI.Button(new Rect(x2, y0 + 506f, hw, 30f), T("닫기", "Close"))) showSettings = false;
+            // 주민의 소리: 따라가는 주민이 한 일에 맞춰 짧은 소리를 낸다
+            GUI.Label(new Rect(x1, y0 + 488f, sw, 22f), T("따라가는 주민의 소리", "Sounds of the followed resident"));
+            float tw = (sw - 12f) / 3f;
+            var s0 = new Rect(x1, y0 + 510f, tw, 30f); var s1 = new Rect(x1 + tw + 6f, y0 + 510f, tw, 30f); var s2 = new Rect(x1 + 2f * (tw + 6f), y0 + 510f, tw, 30f);
+            string sfxTip = T("입에 넣기, 삼키기, 뱉기, 물기, 번식, 쉬기, 킁킁에 소리가 난다", "Mouth, swallow, spit, bite, breed, rest and sniff make a sound");
+            if (GUI.Button(s0, T("끔", "Off"))) { sfxOn = false; PlayerPrefs.SetInt(SfxKey, 0); }
+            if (GUI.Button(s1, new GUIContent(T("효과음", "Effects"), sfxTip))) { sfxOn = true; sfxKind = 0; sfxClips = null; PlayerPrefs.SetInt(SfxKey, 1); PlayerPrefs.SetInt(SfxKindKey, 0); }
+            if (GUI.Button(s2, new GUIContent(T("목소리", "Voice"), sfxTip))) { sfxOn = true; sfxKind = 1; sfxClips = null; PlayerPrefs.SetInt(SfxKey, 1); PlayerPrefs.SetInt(SfxKindKey, 1); }
+            if (ev.type == EventType.Repaint) Outline(!sfxOn ? s0 : sfxKind == 1 ? s2 : s1, onCol, 2f);
+
+            if (GUI.Button(new Rect(x1, y0 + 566f, hw, 30f), T("뒤로 (ESC)", "Back (ESC)"))) { showSettings = false; showMenu = true; }
+            if (GUI.Button(new Rect(x2, y0 + 566f, hw, 30f), T("닫기", "Close"))) showSettings = false;
         }
 
         // 마우스를 올린 버튼의 이름
