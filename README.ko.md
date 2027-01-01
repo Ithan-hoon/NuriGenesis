@@ -73,6 +73,21 @@ python -m venv .venv
 
 `python make_life.py --help`에 전부 나온다. 설명은 컴퓨터의 언어를 따르고 (한국어 / 영어), `NURI_LANG=en`이나 `NURI_LANG=ko`로 고를 수 있다. 돌릴 때 찍히는 글도 같은 말로 나온다.
 
+### 필요한 것
+
+시험해 본 최소 사양은 없다. 컴퓨터 한 대에서만 돌려 봤다 (Ryzen 5 9600X, 메모리 64GB, RTX 5060 Ti 16GB, Windows 11). 거기서 잰 값은 아래와 같다. `configs/1판.toml`의 512 × 512 세계, 처음 주민 1,200마리일 때다.
+
+| | 그래픽카드 없이 | `--gpu`로 |
+|---|---|---|
+| 필요한 것 | Python과 `numpy` | CUDA가 되는 PyTorch, NVIDIA 그래픽카드 |
+| 빠르기 | 1초에 5턴쯤 | 1초에 22턴쯤 |
+| 100해 (40만 턴) | 22시간쯤 | 5시간쯤 |
+| 메모리 | 많아야 0.44GB | 재지 않음 |
+
+조심할 것은 처리 장치가 아니라 디스크다. 512 세계는 기록 한 해가 1.3GB쯤이라 100해에 133GB가 찼다. 끝없이 도는 실행은 최근 `recent_gb`만큼만 남기고 (그 파일에서는 300GB) 오래된 조각부터 지운다. 디스크가 작으면 그 값을 낮추거나 `--recent-gb`를 준다. 먼저 위의 작은 예로 내 컴퓨터에서 어떤지 보는 것이 좋다.
+
+뷰어는 Unity 6이 있어야 한다. 그 밖에 무엇이 필요한지는 재지 않았다.
+
 ## 보기
 
 `NuriViewer/`를 Unity 6으로 열고 Play를 누르면 `runs/` 아래의 기록 목록이 뜬다. 말은 컴퓨터의 언어를 따르고, 메뉴에서 바꿀 수 있다 (한국어 / English).
@@ -125,7 +140,7 @@ python -m venv .venv
 
 ## 라이선스
 
-[MIT](LICENSE). `NuriViewer/Assets/Resources/Fonts/`의 Pretendard 글꼴은 따로다 (SIL Open Font License 1.1, 허락 글이 옆에 있다).
+[MIT](LICENSE). `NuriViewer/Assets/Resources/Fonts/`의 Pretendard 글꼴은 따로다 (SIL Open Font License 1.1, 허락 글이 옆에 있다). `NuriViewer/Assets/Resources/Sfx/voice/`와 `Sfx/voice_calm/`의 목소리도 MIT가 아니다. AI가 만든 목소리이고 (ElevenLabs), AI 학습에 쓸 수 없으며, 뷰어와 따로 다시 나눠 줄 수 없다. 조건은 두 폴더의 `LICENSE.txt`에 있다.
 
 ## 연락처
 

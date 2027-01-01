@@ -73,6 +73,21 @@ Useful options:
 
 `python make_life.py --help` lists everything. Help text follows the computer's language (Korean or English); set `NURI_LANG=en` or `NURI_LANG=ko` to choose. Messages printed during a run follow the same language.
 
+### What it needs
+
+There is no tested minimum: it has only been run on one computer (Ryzen 5 9600X, 64 GB of memory, RTX 5060 Ti 16 GB, Windows 11). What was measured there, for the 512 × 512 world of `configs/1판.toml` with 1,200 residents at the start:
+
+| | Without a graphics card | With `--gpu` |
+|---|---|---|
+| Needs | Python and `numpy` | PyTorch with CUDA, an NVIDIA card |
+| Speed | about 5 turns a second | about 22 turns a second |
+| 100 years (400,000 turns) | about 22 hours | about 5 hours |
+| Memory | 0.44 GB at most | not measured |
+
+The thing to watch is the disk, not the processor. A recorded year of the 512 world takes about 1.3 GB, so 100 years took 133 GB. A run with no end keeps the most recent `recent_gb` (300 GB in that file) and deletes older pieces; lower it, or pass `--recent-gb`, if the disk is smaller. Start with the small example above to see how your computer does.
+
+The viewer needs Unity 6. What it needs beyond that has not been measured.
+
 ## Watching it
 
 Open `NuriViewer/` with Unity 6 and press Play. The viewer lists the recordings under `runs/`. Its language follows the computer and can be changed in the menu (Korean / English).
@@ -125,7 +140,7 @@ Nuri has no results to report yet. What it offers is a world where a question ca
 
 ## License
 
-[MIT](LICENSE). The Pretendard font in `NuriViewer/Assets/Resources/Fonts/` has its own license (SIL Open Font License 1.1), kept next to it.
+[MIT](LICENSE). The Pretendard font in `NuriViewer/Assets/Resources/Fonts/` has its own license (SIL Open Font License 1.1), kept next to it. The voice clips in `NuriViewer/Assets/Resources/Sfx/voice/` and `Sfx/voice_calm/` are not MIT either: they are AI-generated (ElevenLabs), may not be used to train AI models, and may not be redistributed apart from the viewer. The terms are in the `LICENSE.txt` in each folder.
 
 ## Contact
 
